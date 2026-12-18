@@ -20,10 +20,13 @@ CONFIG_DIR = PROJECT_ROOT / "config"
 
 class OllamaConfig(BaseModel):
     base_url: str = "http://localhost:11434"
+    use_proxy: bool = False
+    proxy_url: str = "http://127.0.0.1:11435"
 
 
 class ModelsConfig(BaseModel):
-    embedding: str = "qwen3-embedding:0.6b"
+    # Embedding model - dynamically resolved at runtime based on proxy setting
+    embedding: str = "qwen3-embedding:0.8b"
     # Vision-capable model for image/diagram descriptions + OCR recovery.
     # Lightweight default; user can override via Settings (ui_settings.json).
     vision: str = "qwen2.5vl:3b"
@@ -66,7 +69,6 @@ class IngestConfig(BaseModel):
     metadata_extraction: bool = True
     # Max concurrent ingest jobs in the worker pool.
     max_concurrent: int = 3
-
 
 
 class RetrievalConfig(BaseModel):
@@ -126,7 +128,9 @@ class Settings(BaseModel):
     models: ModelsConfig = Field(default_factory=ModelsConfig)
     chunking: ChunkingConfig = Field(default_factory=ChunkingConfig)
     multi_hop: MultiHopConfig = Field(default_factory=MultiHopConfig)
-    duplicate_detection: DuplicateDetectionConfig = Field(default_factory=DuplicateDetectionConfig)
+    duplicate_detection: DuplicateDetectionConfig = Field(
+        default_factory=DuplicateDetectionConfig
+    )
     retrieval: RetrievalConfig = Field(default_factory=RetrievalConfig)
     ingest: IngestConfig = Field(default_factory=IngestConfig)
     paths: PathsConfig = Field(default_factory=PathsConfig)

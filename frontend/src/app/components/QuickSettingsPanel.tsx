@@ -213,7 +213,7 @@ export function QuickSettingsPanel() {
         onClick={() => setOpen((v) => !v)}
         aria-label="Quick settings"
         aria-expanded={open}
-        className="relative flex items-center justify-center w-7 h-14 flex-shrink-0 pointer-events-auto"
+        className="relative right-0 flex items-center justify-center w-9 h-9 flex-shrink-0 pointer-events-auto"
       >
         {open ? (
           <SketchBorder fill="#211f1b" radius={6} strokeWidth={1.5} />

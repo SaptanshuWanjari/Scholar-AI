@@ -34,12 +34,91 @@ def _settings_file():
 def _defaults() -> dict:
     s = get_settings()
     routing = s.models.routing
+    
+    # When proxy is enabled, try to get embedding model from proxy models list
+    embedding_model = s.models.embedding
+    try:
+        from scholarai.api.routers.settings import _load as load_settings
+        ui = load_settings()
+        use_proxy = ui.get("useOllamaProxy", s.ollama.use_proxy)
+        if use_proxy:
+            # Use the same logic as list_models to get embedding models
+            ollama_base_url = s.ollama.proxy_url if use_proxy else s.ollama.base_url
+            installed = []
+            try:
+                import httpx
+                resp = httpx.get(f"{ollama_base_url}/api/tags", timeout=3.0)
+                resp.raise_for_status()
+                installed = [m["name"] for m in resp.json().get("models", [])]
+            except Exception:
+                pass
+            
+            embed_models = [m for m in installed if "embed" in m.lower()]
+            # Use the first embedding model from proxy if available
+            if embed_models:
+                embedding_model = embed_models[0]
+    except Exception:
+        pass
+    
+    # When proxy is enabled, try to get vision model from proxy models list
+    vision_model = s.models.vision
+    try:
+        from scholarai.api.routers.settings import _load as load_settings
+        ui = load_settings()
+        use_proxy = ui.get("useOllamaProxy", s.ollama.use_proxy)
+        if use_proxy:
+            ollama_base_url = s.ollama.proxy_url if use_proxy else s.ollama.base_url
+            installed = []
+            try:
+                import httpx
+                resp = httpx.get(f"{ollama_base_url}/api/tags", timeout=3.0)
+                resp.raise_for_status()
+                installed = [m["name"] for m in resp.json().get("models", [])]
+            except Exception:
+                pass
+            
+            _vision_hints = ("vl", "vision", "llava", "moondream", "minicpm", "bakllava", "gemma3")
+            vision_models = [m for m in installed if any(h in m.lower() for h in _vision_hints)]
+            # Use first vision model from proxy if available, otherwise use first available model
+            if vision_models:
+                vision_model = vision_models[0]
+            elif installed:
+                # Fallback to first available model if no vision-specific models found
+                vision_model = installed[0]
+    except Exception:
+        pass
+    
+    # When proxy is enabled, use first available model for fast/reasoning
+    fast_model = routing.get("quick_qa", "qwen3:8b")
+    reasoning_model = routing.get("deep_analysis", routing.get("quick_qa", "qwen3:8b"))
+    try:
+        from scholarai.api.routers.settings import _load as load_settings
+        ui = load_settings()
+        use_proxy = ui.get("useOllamaProxy", s.ollama.use_proxy)
+        if use_proxy:
+            ollama_base_url = s.ollama.proxy_url if use_proxy else s.ollama.base_url
+            installed = []
+            try:
+                import httpx
+                resp = httpx.get(f"{ollama_base_url}/api/tags", timeout=3.0)
+                resp.raise_for_status()
+                installed = [m["name"] for m in resp.json().get("models", [])]
+            except Exception:
+                pass
+            
+            chat_models = [m for m in installed if "embed" not in m.lower()]
+            if chat_models:
+                fast_model = chat_models[0]
+                reasoning_model = chat_models[0]
+    except Exception:
+        pass
+    
     return {
         "name": "",
-        "fastModel": routing.get("quick_qa", "qwen3:8b"),
-        "reasoningModel": routing.get("deep_analysis", routing.get("quick_qa", "qwen3:8b")),
-        "embeddingModel": s.models.embedding,
-        "visionModel": s.models.vision,
+        "fastModel": fast_model,
+        "reasoningModel": reasoning_model,
+        "embeddingModel": embedding_model,
+        "visionModel": vision_model,
         "temperature": 0.4,
         "topK": s.retrieval.top_k,
         "similarityThreshold": round(1.0 - s.retrieval.max_distance, 2),
@@ -55,6 +134,7 @@ def _defaults() -> dict:
         "ragMode": "fallback",
         "usePromptEnhancer": True,
         "maxConcurrent": s.ingest.max_concurrent,
+        "useOllamaProxy": False,
     }
 
 
@@ -101,9 +181,15 @@ def update_ui_settings(patch: SettingsPatch) -> SettingsOut:
 @router.get("/models/list", response_model=ModelsList)
 def list_models() -> ModelsList:
     s = get_settings()
+    # Use UI settings for useOllamaProxy if available, otherwise use TOML config
+    from scholarai.api.routers.settings import _load as load_settings
+    ui = load_settings()
+    use_proxy = ui.get("useOllamaProxy", s.ollama.use_proxy)
+    # Use proxy URL if enabled, otherwise use local Ollama URL
+    ollama_base_url = s.ollama.proxy_url if use_proxy else s.ollama.base_url
     installed: list[str] = []
     try:
-        resp = httpx.get(f"{s.ollama.base_url}/api/tags", timeout=3.0)
+        resp = httpx.get(f"{ollama_base_url}/api/tags", timeout=3.0)
         resp.raise_for_status()
         installed = [m["name"] for m in resp.json().get("models", [])]
     except (httpx.HTTPError, KeyError, ValueError):
@@ -118,6 +204,7 @@ def list_models() -> ModelsList:
     if not chat_models:
         chat_models = installed
     if not embed_models:
+        # Fall back to configured embedding model if none found
         embed_models = [s.models.embedding]
 
     # Heuristic: surface likely vision-capable tags first, but allow any chat
@@ -231,7 +318,12 @@ def nuke_data(req: NukeRequest):
 @router.get("/system/health")
 def system_health() -> dict:
     s = get_settings()
-    ui_s = _load()
+    # Use UI settings for useOllamaProxy if available, otherwise use TOML config
+    from scholarai.api.routers.settings import _load as load_settings
+    ui = load_settings()
+    use_proxy = ui.get("useOllamaProxy", s.ollama.use_proxy)
+    # Use proxy URL if enabled, otherwise use local Ollama URL
+    ollama_base_url = s.ollama.proxy_url if use_proxy else s.ollama.base_url
     
     res = {
         "reasoning": "Missing",
@@ -241,14 +333,14 @@ def system_health() -> dict:
     }
     
     try:
-        resp = httpx.get(f"{s.ollama.base_url}/api/tags", timeout=3.0)
+        resp = httpx.get(f"{ollama_base_url}/api/tags", timeout=3.0)
         if resp.status_code == 200:
             installed = [m["name"] for m in resp.json().get("models", [])]
-            if ui_s.get("reasoningModel") in installed:
+            if ui.get("reasoningModel") in installed:
                 res["reasoning"] = "Ready"
-            if ui_s.get("visionModel") in installed:
+            if ui.get("visionModel") in installed:
                 res["vision"] = "Ready"
-            if ui_s.get("embeddingModel") in installed:
+            if ui.get("embeddingModel") in installed:
                 res["embedding"] = "Ready"
     except Exception:
         pass

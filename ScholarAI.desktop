@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=ScholarAI
+Comment=Local-first AI Study Assistant
+Exec=/home/saptanshu/MyFiles/Projects/study-cli/ScholarAI
+Icon=/home/saptanshu/MyFiles/Projects/study-cli/frontend/public/icon-name.png
+Path=/home/saptanshu/MyFiles/Projects/study-cli
+Terminal=false
+Categories=Education;Utility;

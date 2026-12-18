@@ -84,7 +84,12 @@ def get_llm(task: str = "quick_qa", *, temperature: float = 0.0) -> BaseChatMode
     # Fast path: plugin disabled — zero overhead, exact same behaviour as before
     s = get_settings()
     tag = _active_model(task)
-    return _get_llm_cached(tag, temperature, s.ollama.base_url)
+    # Use UI settings for useOllamaProxy if available, otherwise use TOML config
+    from scholarai.api.routers.settings import _load as load_settings
+    ui = load_settings()
+    use_proxy = ui.get("useOllamaProxy", s.ollama.use_proxy)
+    base_url = s.ollama.proxy_url if use_proxy else s.ollama.base_url
+    return _get_llm_cached(tag, temperature, base_url)
 
 
 @functools.lru_cache(maxsize=4)
@@ -101,7 +106,11 @@ def get_embeddings() -> Embeddings:
         from scholarai.llm.routing import RoutingEngine
         return RoutingEngine().resolve_embeddings()
     s = get_settings()
-    return _get_embeddings_cached(_active_embedding_model(), s.ollama.base_url)
+    from scholarai.api.routers.settings import _load as load_settings
+    ui = load_settings()
+    use_proxy = ui.get("useOllamaProxy", s.ollama.use_proxy)
+    base_url = s.ollama.proxy_url if use_proxy else s.ollama.base_url
+    return _get_embeddings_cached(_active_embedding_model(), base_url)
 
 
 def _active_vision_model() -> str:
@@ -120,4 +129,8 @@ def get_vision_llm(*, temperature: float = 0.0) -> BaseChatModel:
         from scholarai.llm.routing import RoutingEngine
         return RoutingEngine().resolve("image_qa", temperature)
     s = get_settings()
-    return ChatOllama(model=_active_vision_model(), temperature=temperature, base_url=s.ollama.base_url, num_ctx=8192)
+    from scholarai.api.routers.settings import _load as load_settings
+    ui = load_settings()
+    use_proxy = ui.get("useOllamaProxy", s.ollama.use_proxy)
+    base_url = s.ollama.proxy_url if use_proxy else s.ollama.base_url
+    return ChatOllama(model=_active_vision_model(), temperature=temperature, base_url=base_url, num_ctx=8192)

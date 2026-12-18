@@ -439,6 +439,15 @@ export function SettingsPage() {
                     />
                   </Row>
                   <Row
+                    title="Use Ollama SSH Proxy"
+                    desc="Route requests through SSH proxy at 127.0.0.1:11435"
+                  >
+                    <PaperSwitch
+                      checked={s.useOllamaProxy}
+                      onChange={(v) => s.set("useOllamaProxy", v)}
+                    />
+                  </Row>
+                  <Row
                     title="Prompt Enhancer"
                     desc="Automatically refine and improve your prompts"
                   >
@@ -499,6 +508,43 @@ export function SettingsPage() {
                         800
                       </span>
                     </Row>
+                  </div>
+                  <div>
+                    <h3 className="pt-4 font-architect text-[18px] text-ink-muted">
+                      LLM Connection
+                    </h3>
+                    <Row title="Ollama Endpoint" desc="Current API endpoint">
+                      <span
+                        className="rounded-md px-3 py-1.5 font-mono text-xs text-ink-muted"
+                        style={{ background: "rgba(0,0,0,0.04)" }}
+                      >
+                        {s.useOllamaProxy ? "http://127.0.0.1:11435 (SSH Proxy)" : "http://localhost:11434 (Local)"}
+                      </span>
+                    </Row>
+                    <div className="mt-4">
+                      <h4 className="font-architect text-[16px] text-ink-muted mb-2">SSH Proxy Settings</h4>
+                      <div className="text-xs text-ink-muted/75">
+                        <p className="mb-2">
+                          The SSH proxy forwards requests to a remote Ollama instance.
+                          Start it with: <code className="font-mono bg-ink-muted/10 px-1 py-0.5 rounded">python ~/.local/bin/ollama-ssh-proxy.py</code>
+                        </p>
+                        <p>
+                          Enable the toggle above to route all Ollama requests through the proxy.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="mt-4 p-3 rounded-lg bg-amber-50 border border-amber-200 dark:bg-amber-950/30 dark:border-amber-800">
+                      <div className="flex items-start gap-2">
+                        <Terminal className="size-4 text-amber-600 mt-0.5 shrink-0" />
+                        <div className="text-xs text-amber-800 dark:text-amber-300">
+                          <p className="font-medium mb-1">Note</p>
+                          <p>
+                            The SSH proxy must be running for the toggle to be effective.
+                            Keep <code className="font-mono">ollama-ssh-proxy.py</code> active in a separate terminal.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                   <div>
                     <h3 className="pt-4 font-architect text-[18px] text-ink-muted">

@@ -22,6 +22,7 @@ export interface BackendSettings {
   ragMode: string;
   usePromptEnhancer: boolean;
   maxConcurrent: number;
+  useOllamaProxy: boolean;
 }
 
 export interface ModelsList {

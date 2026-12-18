@@ -22,7 +22,7 @@ ScholarAI is a local-first AI study assistant with a Python FastAPI/Typer backen
 - `scholarai/llm/`: Ollama model factory and task routing
 - `config/`: Model configuration (default.toml)
 - `.data/`: Local database and vector store (git-ignored)
-- `frontend/`: React application (separate dev server)
+- `frontend/`: React application (served directly by FastAPI via `app.frontend()`)
 
 ### Important Context Files
 
@@ -38,24 +38,33 @@ Refer to `context/` directory for detailed architecture:
 
 1. **Ollama**: Install and start locally (`ollama serve` in separate terminal)
 2. **Python 3.12**: Managed via `uv`
-3. **Node.js/npm**: For frontend
+3. **Node.js/npm**: For frontend development (build only)
 
 ### Setup & Running
 
-**Backend**:
+**Single Command (Backend + Frontend)**:
 
 ```bash
-uv sync                                    # Install dependencies
-uv run scholar serve                       # Start API on port 8000
-# Or: uvicorn scholarai.api.app:app --reload
+./start.sh                                 # Starts API on port 8000 with built frontend
 ```
 
-**Frontend**:
+This starts the FastAPI server which serves both the API and the built frontend application directly.
+
+**Development Mode (Frontend with HMR)**:
 
 ```bash
 cd frontend
-npm install
-npm run dev                               # Starts on http://localhost:5173
+npm run dev                               # Starts on http://localhost:5173 (backend still on 8000)
+```
+
+Use this when actively developing React components for hot module replacement.
+
+**Backend Only**:
+
+```bash
+uv sync                                   # Install dependencies
+uv run scholar serve                      # Start API on port 8000
+# Or: uvicorn scholarai.api.app:app --reload
 ```
 
 **CLI** (start API server):

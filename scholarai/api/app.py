@@ -14,7 +14,6 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 
 logger = logging.getLogger(__name__)
 
@@ -171,12 +170,20 @@ def create_app() -> FastAPI:
         from scholarai.config import get_settings
         settings = get_settings()
         
+        # Use UI settings for useOllamaProxy if available, otherwise use TOML config
+        from scholarai.api.routers.settings import _load as load_settings
+        ui = load_settings()
+        use_proxy = ui.get("useOllamaProxy", settings.ollama.use_proxy)
+        
+        # Use proxy URL if enabled, otherwise use configured Ollama URL
+        ollama_base_url = settings.ollama.proxy_url if use_proxy else settings.ollama.base_url
+        
         # Check Ollama reachability
         ollama_reachable = False
         models = []
         try:
             async with httpx.AsyncClient(timeout=2.0) as client:
-                resp = await client.get("http://localhost:11434/api/tags")
+                resp = await client.get(f"{ollama_base_url}/api/tags")
                 if resp.status_code == 200:
                     ollama_reachable = True
                     data = resp.json()
@@ -184,7 +191,16 @@ def create_app() -> FastAPI:
         except Exception:
             pass
 
-        embed_model = settings.models.embedding
+        # Get embedding model from UI settings if proxy is enabled
+        from scholarai.api.routers.settings import _load as load_settings
+        ui = load_settings()
+        use_proxy = ui.get("useOllamaProxy", settings.ollama.use_proxy)
+        if use_proxy:
+            # Use first embedding model from proxy if available
+            embed_models = [m for m in models if "embed" in m.lower()]
+            embed_model = embed_models[0] if embed_models else settings.models.embedding
+        else:
+            embed_model = settings.models.embedding
         embed_available = any(m == embed_model or m.startswith(embed_model + ":") for m in models)
 
         return {
@@ -196,7 +212,7 @@ def create_app() -> FastAPI:
 
     frontend_dist = Path(__file__).parent.parent.parent / "frontend" / "dist"
     if frontend_dist.exists():
-        app.mount("/", StaticFiles(directory=str(frontend_dist), html=True), name="frontend")
+        app.frontend("/", directory=str(frontend_dist))
 
     return app
 

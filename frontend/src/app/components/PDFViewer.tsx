@@ -3,10 +3,11 @@ import { Document, Page, pdfjs } from "react-pdf";
 import pdfWorkerSrc from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
-import { Bookmark } from "lucide-react";
+import { Bookmark, Sparkles } from "lucide-react";
 import type { StickyNote, NoteRect } from "../lib/types";
 import { NOTE_CATEGORIES } from "../stores/useReadingNotesStore";
 import { cn } from "./ui/utils";
+import { PaperPanel } from "@/paper-ui/core";
 
 // react-pdf's entry module sets `workerSrc` to the relative "pdf.worker.mjs" at
 // import time. Because this viewer lives in a lazy-loaded route chunk, that
@@ -319,13 +320,29 @@ const PDFViewer = forwardRef<PDFViewerRef, PDFViewerProps>(({
                         rects.push(
                           <div
                             key={`${hl.id}-note`}
-                            className="absolute left-full ml-6 z-10 w-64 bg-card shadow-md rounded-lg border border-violet/25 bg-violet-soft/50 p-3 text-[13px] text-foreground/90 leading-relaxed font-reading"
+                            className="absolute left-full ml-6 z-10 w-64"
                             style={{ top: `${firstRect.y * 100}%` }}
                           >
-                            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-violet mb-2">
-                              ScholarAI Note
-                            </div>
-                            {hl.annotation}
+                            <PaperPanel
+                              className="p-3"
+                              surface="#fffdf9"
+                              border={{
+                                stroke: "#c0b9ae",
+                                strokeWidth: 1.2,
+                                roughness: 1,
+                                bowing: 0.4,
+                                radius: 8,
+                                shadow: 4,
+                              }}
+                            >
+                              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-violet mb-2">
+                                <Sparkles className="size-2.5" />
+                                ScholarAI Note
+                              </div>
+                              <div className="text-[13px] text-foreground/90 leading-relaxed font-reading">
+                                {hl.annotation}
+                              </div>
+                            </PaperPanel>
                           </div>
                         );
                       }

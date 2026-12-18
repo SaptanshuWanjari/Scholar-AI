@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# ScholarAI Launcher Script
+# This script starts the ScholarAI application
+
+# Get the directory where this script is located
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Change to project directory
+cd "$SCRIPT_DIR"
+
+# Check if virtual environment exists
+if [[ ! -d ".venv" ]]; then
+    echo "❌ Virtual environment not found. Please run setup.sh first:"
+    echo "   ./setup.sh"
+    exit 1
+fi
+
+# Check if Ollama is running
+if ! curl -s http://localhost:11434/api/tags > /dev/null 2>&1; then
+    echo "⚠️  Ollama is not running. Please start Ollama with 'ollama serve' before running ScholarAI."
+    echo "   Alternatively, enable the SSH proxy in Settings to use a remote Ollama instance."
+    echo ""
+fi
+
+# Start the backend API server with auto-reload for development
+echo "🚀 Starting ScholarAI..."
+echo "🖥️  Server running at: http://localhost:8000"
+echo "📚 API docs at: http://localhost:8000/docs"
+echo "Press Ctrl+C to stop the server"
+echo ""
+
+source .venv/bin/activate
+uvicorn scholarai.api.app:app --host 127.0.0.1 --port 8000 --reload

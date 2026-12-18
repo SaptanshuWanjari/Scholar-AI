@@ -236,6 +236,7 @@ class SettingsOut(BaseModel):
     ragMode: str = "fallback"  # "strict" | "fallback"
     usePromptEnhancer: bool = True
     maxConcurrent: int = 3
+    useOllamaProxy: bool = False
 
 
 class SettingsPatch(BaseModel):
@@ -259,6 +260,7 @@ class SettingsPatch(BaseModel):
     ragMode: str | None = None
     usePromptEnhancer: bool | None = None
     maxConcurrent: int | None = None
+    useOllamaProxy: bool | None = None
 
 
 class EmbeddingStatusOut(BaseModel):

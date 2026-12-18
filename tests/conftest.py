@@ -12,7 +12,7 @@ FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
 OLLAMA_URL = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 REQUIRED_LLM = os.getenv("SCHOLAR_TEST_LLM", "qwen3:8b")
-REQUIRED_EMBED = os.getenv("SCHOLAR_TEST_EMBED", "qwen3-embedding:0.6b")
+REQUIRED_EMBED = os.getenv("SCHOLAR_TEST_EMBED", "qwen3-embedding:8b")
 
 
 def _ollama_tags() -> dict:

@@ -22,6 +22,7 @@ interface SettingsState {
   ragMode: "strict" | "fallback";
   usePromptEnhancer: boolean;
   maxConcurrent: number;
+  useOllamaProxy: boolean;
   hydrated: boolean;
   set: <K extends keyof SettingsState>(key: K, value: SettingsState[K]) => void;
   hydrate: () => Promise<void>;
@@ -48,13 +49,14 @@ const PERSISTED: (keyof BackendSettings)[] = [
   "ragMode",
   "usePromptEnhancer",
   "maxConcurrent",
+  "useOllamaProxy",
 ];
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   name: "",
   fastModel: "qwen3:8b",
   reasoningModel: "gemma4:12b",
-  embeddingModel: "qwen3-embedding:0.6b",
+  embeddingModel: "qwen3-embedding:8b",
   visionModel: "qwen2.5vl:3b",
   temperature: 0.4,
   topK: 5,
@@ -71,6 +73,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   ragMode: "fallback",
   usePromptEnhancer: true,
   maxConcurrent: 3,
+  useOllamaProxy: false,
   hydrated: false,
   set: (key, value) => {
     const previous = get()[key];

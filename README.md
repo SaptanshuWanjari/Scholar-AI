@@ -49,7 +49,7 @@ Pull the recommended local models:
 ```bash
 ollama pull qwen3:8b
 ollama pull gemma4:12b
-ollama pull qwen3-embedding:0.6b
+ollama pull qwen3-embedding:8b
 ```
 
 Cloud providers (Gemini, Groq) can be connected during onboarding or from Settings. Open `http://localhost:8000` in your browser.
@@ -88,7 +88,7 @@ ollama serve
 # Pull models
 ollama pull qwen3:8b
 ollama pull gemma4:12b
-ollama pull qwen3-embedding:0.6b
+ollama pull qwen3-embedding:8b
 
 # Backend
 uv sync

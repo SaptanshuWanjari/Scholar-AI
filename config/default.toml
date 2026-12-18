@@ -3,9 +3,11 @@
 
 [ollama]
 base_url = "http://localhost:11434"
+use_proxy = false
+proxy_url = "http://127.0.0.1:11435"
 
 [models]
-embedding = "qwen3-embedding:0.6b"
+embedding = "qwen3-embedding:0.8b"
 # Vision model for image/diagram descriptions + low-confidence OCR recovery.
 # Lightweight by default; override per-user from the Settings page.
 vision = "qwen2.5vl:3b"

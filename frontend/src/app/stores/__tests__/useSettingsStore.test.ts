@@ -18,7 +18,7 @@ describe("useSettingsStore", () => {
       name: "",
       fastModel: "qwen3:8b",
       reasoningModel: "gemma4:12b",
-      embeddingModel: "qwen3-embedding:0.6b",
+      embeddingModel: "qwen3-embedding:8b",
       visionModel: "qwen2.5vl:3b",
       temperature: 0.4,
       topK: 5,
