@@ -1,7 +1,7 @@
 import fitz
 
-def test_extract(pdf_path):
-    doc = fitz.open(pdf_path)
+def test_extract(sample_pdf):
+    doc = fitz.open(sample_pdf)
     for i in range(min(5, len(doc))):
         page = doc[i]
         
@@ -60,6 +60,4 @@ def test_extract(pdf_path):
                 if not is_table:
                     diagrams.append(m)
                     
-        print(f"Page {i+1}: {len(diagrams)} diagrams found")
-
-print("Created test script")
+        assert isinstance(diagrams, list)

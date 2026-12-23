@@ -10,6 +10,7 @@ model tag that ``config/models.toml`` maps the task label to, OR routes through
 from __future__ import annotations
 
 import functools
+import json
 import time
 
 from langchain_core.embeddings import Embeddings
@@ -48,6 +49,19 @@ def _cloud_plugin_enabled() -> bool:
     return enabled
 
 
+def _load_ui_settings() -> dict:
+    """Read ui_settings.json directly without importing scholarai.api/FastAPI."""
+    path = get_settings().paths.resolved_data_dir() / "ui_settings.json"
+    if path.exists():
+        try:
+            data = json.loads(path.read_text())
+            if isinstance(data, dict):
+                return data
+        except (json.JSONDecodeError, OSError):
+            pass
+    return {}
+
+
 def _active_model(task: str) -> str:
     """Resolve task → model tag, honouring live ui_settings.json overrides.
 
@@ -55,8 +69,7 @@ def _active_model(task: str) -> str:
     1. ui_settings.json  (fastModel / reasoningModel written by the Settings UI)
     2. config/default.toml  [models.routing] table  (static TOML config)
     """
-    from scholarai.api.routers.settings import _load as load_settings
-    ui = load_settings()
+    ui = _load_ui_settings()
     if task in _REASONING_TASKS:
         tag = ui.get("reasoningModel") or ui.get("fastModel")
     else:
@@ -85,8 +98,7 @@ def get_llm(task: str = "quick_qa", *, temperature: float = 0.0) -> BaseChatMode
     s = get_settings()
     tag = _active_model(task)
     # Use UI settings for useOllamaProxy if available, otherwise use TOML config
-    from scholarai.api.routers.settings import _load as load_settings
-    ui = load_settings()
+    ui = _load_ui_settings()
     use_proxy = ui.get("useOllamaProxy", s.ollama.use_proxy)
     base_url = s.ollama.proxy_url if use_proxy else s.ollama.base_url
     return _get_llm_cached(tag, temperature, base_url)
@@ -97,8 +109,7 @@ def _get_embeddings_cached(model: str, base_url: str) -> OllamaEmbeddings:
     return OllamaEmbeddings(model=model, base_url=base_url)
 
 def _active_embedding_model() -> str:
-    from scholarai.api.routers.settings import _load as load_settings
-    ui = load_settings()
+    ui = _load_ui_settings()
     return ui.get("embeddingModel") or get_settings().models.embedding
 
 def get_embeddings() -> Embeddings:
@@ -106,8 +117,7 @@ def get_embeddings() -> Embeddings:
         from scholarai.llm.routing import RoutingEngine
         return RoutingEngine().resolve_embeddings()
     s = get_settings()
-    from scholarai.api.routers.settings import _load as load_settings
-    ui = load_settings()
+    ui = _load_ui_settings()
     use_proxy = ui.get("useOllamaProxy", s.ollama.use_proxy)
     base_url = s.ollama.proxy_url if use_proxy else s.ollama.base_url
     return _get_embeddings_cached(_active_embedding_model(), base_url)
@@ -118,8 +128,7 @@ def _active_vision_model() -> str:
 
     Priority: ui_settings.json ``visionModel`` → config ``models.vision``.
     """
-    from scholarai.api.routers.settings import _load as load_settings
-    ui = load_settings()
+    ui = _load_ui_settings()
     return ui.get("visionModel") or get_settings().models.vision
 
 
@@ -129,8 +138,7 @@ def get_vision_llm(*, temperature: float = 0.0) -> BaseChatModel:
         from scholarai.llm.routing import RoutingEngine
         return RoutingEngine().resolve("image_qa", temperature)
     s = get_settings()
-    from scholarai.api.routers.settings import _load as load_settings
-    ui = load_settings()
+    ui = _load_ui_settings()
     use_proxy = ui.get("useOllamaProxy", s.ollama.use_proxy)
     base_url = s.ollama.proxy_url if use_proxy else s.ollama.base_url
     return ChatOllama(model=_active_vision_model(), temperature=temperature, base_url=base_url, num_ctx=8192)

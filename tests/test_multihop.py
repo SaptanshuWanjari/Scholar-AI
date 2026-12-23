@@ -1,8 +1,26 @@
 """Multi-hop RAG tests — decompose + sequential retrieval."""
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
+import pytest
 
 from scholarai.rag import build_rag
+
+
+@pytest.fixture(autouse=True)
+def _mock_auxiliary_llms(monkeypatch):
+    """Ensure reranker, rewriter, and metadata_extractor never call live Ollama."""
+    mock_llm = MagicMock()
+    mock_llm.invoke.return_value.content = "{}"
+    monkeypatch.setattr("scholarai.rag.nodes.reranker.get_llm", lambda *a, **kw: mock_llm)
+
+    mock_rewriter_llm = MagicMock()
+    mock_rewriter_llm.invoke.return_value.content = "rewritten query"
+    monkeypatch.setattr("scholarai.rag.nodes.rewriter.get_llm", lambda *a, **kw: mock_rewriter_llm)
+
+    mock_meta_llm = MagicMock()
+    mock_meta_llm.invoke.return_value.content = '{"summary": "s", "tags": ["t"], "topics": ["T"]}'
+    monkeypatch.setattr("scholarai.ingest.metadata_extractor.get_llm", lambda *a, **kw: mock_meta_llm)
 from scholarai.storage import get_session, init_db
 from scholarai.storage.models import Course
 
@@ -144,4 +162,8 @@ def test_multihop_accumulates_chunks_from_both_hops(mock_pipe_emb, mock_llm_emb,
     rag = build_rag()
     result = rag.invoke({"query": "Explain the OSI model layers", "course": "Networks"})
     assert len(result.get("all_retrieved", [])) > 0
-    assert result["all_retrieved"] == result["retrieved"]
+    assert len(result["all_retrieved"]) >= len(result["retrieved"])
+    retrieved_ids = {c["id"] for c in result["retrieved"]}
+    all_ids = {c["id"] for c in result["all_retrieved"]}
+    assert retrieved_ids.issubset(all_ids)
+    assert sum(t["chunk_count"] for t in result.get("traces", [])) == len(result["all_retrieved"])

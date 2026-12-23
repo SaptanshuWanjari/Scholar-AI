@@ -20,6 +20,7 @@ from scholarai.storage.models import (
     TopicStat, Whiteboard,
 )
 from sqlalchemy import func
+from sqlalchemy.orm import selectinload
 from scholarai.storage.vectors import get_document_chunks, search
 
 _MASTER_ACCURACY = 0.8
@@ -225,7 +226,7 @@ def graph(course: str | None = None) -> dict:
             stats_by_dep[dep_id_key] = (c_i + ts.correct, t_i + ts.total)
 
         deck_mastered_by_dep: dict[int, tuple[int, int]] = {}
-        for deck in session.query(Deck).filter(Deck.concept_id.in_(dep_ids)).all():
+        for deck in session.query(Deck).options(selectinload(Deck.cards)).filter(Deck.concept_id.in_(dep_ids)).all():
             if deck.concept_id is None:
                 continue
             dk: int = deck.concept_id

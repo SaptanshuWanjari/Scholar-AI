@@ -26,7 +26,7 @@ class OllamaConfig(BaseModel):
 
 class ModelsConfig(BaseModel):
     # Embedding model - dynamically resolved at runtime based on proxy setting
-    embedding: str = "qwen3-embedding:0.8b"
+    embedding: str = "qwen3-embedding:0.6b"
     # Vision-capable model for image/diagram descriptions + OCR recovery.
     # Lightweight default; user can override via Settings (ui_settings.json).
     vision: str = "qwen2.5vl:3b"
@@ -81,7 +81,6 @@ class RetrievalConfig(BaseModel):
     rerank_enabled: bool = True
     pq_enabled: bool = False
     pq_training_threshold: int = 500
-    max_concurrent_llm: int = 5
     max_concurrent_llm: int = 5
 
 

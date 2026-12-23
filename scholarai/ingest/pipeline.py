@@ -8,6 +8,7 @@ skipped.
 from __future__ import annotations
 
 import hashlib
+import logging
 import uuid
 from pathlib import Path
 
@@ -22,6 +23,8 @@ from scholarai.storage import get_session, init_db
 from scholarai.storage.models import Course, Document
 from scholarai.storage.vectors import add_chunks, delete_document, has_document_chunks
 
+logger = logging.getLogger(__name__)
+
 
 def _hash_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -33,7 +36,9 @@ def _ensure_course(name: str, session: Session) -> Course:
 
     c = get_course(session, name)
     if not c:
-        raise ValueError(f"Course '{name}' does not exist.")
+        c = Course(name=name)
+        session.add(c)
+        session.flush()
     return c
 
 
@@ -98,8 +103,36 @@ def _ingest_file_inner(
 
     title = pages[0].title
     chunks = chunk_pages(pages)
+    if not chunks:
+        return "no-content"
     size_kb = max(1, round(path.stat().st_size / 1024))
     page_count = max((p.page_number for p in pages), default=0)
+
+    # Embed all chunk texts in one batch before mutating DB or vector store.
+    chunk_texts = [ch["text"] for ch in chunks]
+    # OllamaEmbeddings.embed_documents() accepts list[str]; returns list[list[float]].
+    vectors: list[list[float]] = embeddings.embed_documents(chunk_texts)
+    vec_dim = len(vectors[0]) if vectors else 0
+
+    # Detect duplicate/overlapping document before deleting old chunks or committing a new Document row.
+    settings = get_settings()
+    if settings.duplicate_detection.enabled and course_name:
+        from scholarai.storage.vectors import detect_overlapping_document
+
+        exclude_id = existing.id if existing else None
+        dup_doc_id = detect_overlapping_document(
+            vectors,
+            chunk_texts,
+            [exclude_id] * len(chunks),
+            course=course_name,
+            threshold=settings.duplicate_detection.overlap_threshold,
+            exclude_doc_id=exclude_id,
+        )
+        if dup_doc_id is not None:
+            dup_doc = session.get(Document, dup_doc_id)
+            dup_title = dup_doc.title if dup_doc else str(dup_doc_id)
+            logger.warning("Skipping '%s' — overlaps with '%s'", title, dup_title)
+            return "duplicate"
 
     # If the file was previously indexed with different content, clear old.
     if existing:
@@ -130,31 +163,6 @@ def _ingest_file_inner(
         session.add(doc)
         session.commit()
         doc_id = doc.id
-
-    # Embed all chunk texts in one batch.
-    chunk_texts = [ch["text"] for ch in chunks]
-    # OllamaEmbeddings.embed_documents() accepts list[str]; returns list[list[float]].
-    vectors: list[list[float]] = embeddings.embed_documents(chunk_texts)
-    vec_dim = len(vectors[0]) if vectors else 0
-
-    # Detect duplicate/overlapping document.
-    settings = get_settings()
-    if settings.duplicate_detection.enabled and course_name:
-        from scholarai.storage.vectors import detect_overlapping_document
-
-        dup_doc_id = detect_overlapping_document(
-            vectors,
-            [ch["text"] for ch in chunks],
-            [doc_id] * len(chunks),
-            course=course_name,
-            threshold=settings.duplicate_detection.overlap_threshold,
-            exclude_doc_id=doc_id,
-        )
-        if dup_doc_id is not None:
-            dup_doc = session.get(Document, dup_doc_id)
-            dup_title = dup_doc.title if dup_doc else str(dup_doc_id)
-            logger.warning("Skipping '%s' — overlaps with '%s'", title, dup_title)
-            return "duplicate"
 
     rows: list[dict] = []
     for ch, vec in zip(chunks, vectors):

@@ -11,33 +11,40 @@ def db():
 
 # --- tables ---
 
-def test_extract_table_markdowns_returns_strings():
-    from scholarai.ingest.tables import extract_table_markdowns
+def test_extract_tables_returns_dicts(db):
+    from pathlib import Path
+    from scholarai.ingest.tables import extract_tables
 
     mock_tbl = MagicMock()
+    mock_tbl.extract.return_value = [["A", "B"], ["1", "2"]]
     mock_tbl.to_markdown.return_value = "| A | B |\n|---|---|\n| 1 | 2 |"
     mock_finder = MagicMock()
     mock_finder.tables = [mock_tbl]
 
     mock_page = MagicMock()
+    mock_page.number = 0
     mock_page.find_tables.return_value = mock_finder
 
-    result = extract_table_markdowns(mock_page)
-    assert result == ["| A | B |\n|---|---|\n| 1 | 2 |"]
+    result = extract_tables(mock_page, "testhash")
+    assert len(result) == 1
+    assert result[0]["markdown"] == "| A | B |\n|---|---|\n| 1 | 2 |"
+    assert Path(result[0]["csv_path"]).exists()
 
 
-def test_extract_table_markdowns_skips_trivial():
-    from scholarai.ingest.tables import extract_table_markdowns
+def test_extract_tables_skips_trivial(db):
+    from scholarai.ingest.tables import extract_tables
 
     mock_tbl = MagicMock()
+    mock_tbl.extract.return_value = [["A"], ["1"]]  # < 4 non-empty cells → skip
     mock_tbl.to_markdown.return_value = "| A |\n|---|"  # only 1 newline → skip
     mock_finder = MagicMock()
     mock_finder.tables = [mock_tbl]
 
     mock_page = MagicMock()
+    mock_page.number = 0
     mock_page.find_tables.return_value = mock_finder
 
-    result = extract_table_markdowns(mock_page)
+    result = extract_tables(mock_page, "testhash")
     assert result == []
 
 

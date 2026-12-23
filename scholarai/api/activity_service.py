@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy.orm import selectinload
+
 from scholarai.storage import get_session
 from scholarai.storage.models import Activity, Card, Deck, Document, SavedQuiz, ReadingState, Diagram, Mindmap, SavedRevision, Whiteboard
 
@@ -69,7 +71,7 @@ def dashboard() -> dict:
     try:
         now = datetime.now(timezone.utc)
         acts = session.query(Activity).order_by(Activity.created_at.desc()).all()
-        decks = session.query(Deck).all()
+        decks = session.query(Deck).options(selectinload(Deck.cards)).all()
 
         documents = session.query(Document).count()
         flashcards = session.query(Card).count()

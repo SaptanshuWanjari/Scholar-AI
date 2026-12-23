@@ -99,7 +99,7 @@ def retrieve(state: GraphState) -> GraphState:
                 session.close()
 
     sub_queries = state.get("sub_queries")
-    if sub_queries:
+    if sub_queries and not (state.get("loop_count", 0) > 0 and state.get("search_query")):
         all_chunks: list[dict] = []
         hop_traces: list[dict] = []
         for i, sub_q in enumerate(sub_queries):

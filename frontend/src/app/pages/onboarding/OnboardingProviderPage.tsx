@@ -358,27 +358,13 @@ export function OnboardingProviderPage() {
                                 </div>
                               </div>
 
-                              {/* Base URL input (openai_compat only) */}
-                              {id === "openai_compat" && (
-                                <PaperInput
-                                  value={form.baseUrl}
-                                  placeholder="http://localhost:1234/v1"
-                                  onChange={(e) => updateForm(id, { baseUrl: e.target.value })}
-                                  disabled={isConnecting}
-                                />
-                              )}
-
                               {/* API key + Connect button */}
                               <div className="flex gap-2 items-center">
                                 <div className="flex-1 min-w-0">
                                   <PaperInput
                                     type={form.showKey ? "text" : "password"}
                                     value={form.apiKey}
-                                    placeholder={
-                                      id === "openai_compat"
-                                        ? "API key (optional — leave blank for local servers)"
-                                        : "API key"
-                                    }
+                                    placeholder="API key"
                                     onChange={(e) => updateForm(id, { apiKey: e.target.value })}
                                     onKeyDown={(e) => { if (e.key === "Enter") handleConnect(id); }}
                                     disabled={isConnecting}
@@ -397,7 +383,7 @@ export function OnboardingProviderPage() {
                                 <PaperButton
                                   tone="dark"
                                   onClick={() => handleConnect(id)}
-                                  disabled={isConnecting || (id !== "openai_compat" && !form.apiKey.trim())}
+                                  disabled={isConnecting || !form.apiKey.trim()}
                                 >
                                   {isConnecting
                                     ? <Loader2 size={14} className="animate-spin" />

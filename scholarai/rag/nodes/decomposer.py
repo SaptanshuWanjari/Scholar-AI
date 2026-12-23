@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import logging
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from scholarai.config import get_settings
 from scholarai.llm import get_llm
+from scholarai.rag.nodes.verifier import parse_json_object
 from scholarai.rag.prompts import DECOMPOSER_SYSTEM
 from scholarai.rag.state import GraphState
 
@@ -21,18 +21,18 @@ def decompose(state: GraphState) -> GraphState:
         return state
 
     query = state.get("query", "")
-    llm = get_llm("quick_qa")
     try:
+        llm = get_llm("quick_qa")
         resp = llm.invoke([
             SystemMessage(content=DECOMPOSER_SYSTEM),
             HumanMessage(content=query),
         ])
-        parsed = json.loads(resp.content.strip())
-        sub = parsed.get("sub_queries")
+        parsed = parse_json_object(resp.content)
+        sub = parsed.get("sub_queries") if parsed else None
         if sub and len(sub) > 1:
             state["sub_queries"] = sub[:s.multi_hop.max_hops]
             logger.info("Decomposed query into: %s", sub)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Decomposer failed: %s", exc)
 
     return state

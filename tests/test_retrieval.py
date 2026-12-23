@@ -47,10 +47,12 @@ class _MockEmbeddings:
         return vals[:self._dim]
 
 
+@patch("scholarai.ingest.metadata_extractor.get_llm")
 @patch("scholarai.llm.get_embeddings")
 @patch("scholarai.ingest.pipeline.get_embeddings")
-def test_search_returns_chunks(mock_pipe_emb, mock_llm_emb, sample_pdf):
+def test_search_returns_chunks(mock_pipe_emb, mock_llm_emb, mock_meta_llm, sample_pdf):
     """After ingestion, search for a known term returns the matching chunk."""
+    mock_meta_llm.return_value.invoke.return_value.content = '{"summary": "s", "tags": ["t"], "topics": ["T"]}'
     m = _MockEmbeddings()
     mock_pipe_emb.return_value = m
     mock_llm_emb.return_value = m
@@ -67,17 +69,38 @@ def test_search_returns_chunks(mock_pipe_emb, mock_llm_emb, sample_pdf):
     assert any("Slow Start" in t for t in texts)
 
 
+@patch("scholarai.ingest.metadata_extractor.get_llm")
+@patch("scholarai.rag.nodes.rewriter.get_llm")
+@patch("scholarai.rag.nodes.verifier.get_llm")
+@patch("scholarai.rag.nodes.reranker.get_llm")
+@patch("scholarai.rag.nodes.decomposer.get_llm")
 @patch("scholarai.rag.nodes.generator.get_llm")
 @patch("scholarai.rag.nodes.router.get_llm")
 @patch("scholarai.llm.get_embeddings")
 @patch("scholarai.ingest.pipeline.get_embeddings")
-def test_grounding_off_topic(mock_pipe_emb, mock_llm_emb, mock_router_llm, mock_gen_llm, sample_pdf):
+def test_grounding_off_topic(
+    mock_pipe_emb,
+    mock_llm_emb,
+    mock_router_llm,
+    mock_gen_llm,
+    mock_dec_llm,
+    mock_rerank_llm,
+    mock_ver_llm,
+    mock_rewriter_llm,
+    mock_meta_llm,
+    sample_pdf,
+):
     """A query unrelated to any chunk returns grounded=False."""
     m = _MockEmbeddings()
     mock_pipe_emb.return_value = m
     mock_llm_emb.return_value = m
-    
+
+    mock_meta_llm.return_value.invoke.return_value.content = '{"summary": "s", "tags": ["t"], "topics": ["T"]}'
     mock_router_llm.return_value.invoke.return_value.content = "quick_qa"
+    mock_dec_llm.return_value.invoke.return_value.content = '{"sub_queries": null, "reason": "simple"}'
+    mock_rerank_llm.return_value.invoke.return_value.content = "{}"
+    mock_ver_llm.return_value.invoke.return_value.content = '{"score": 0}'
+    mock_rewriter_llm.return_value.invoke.return_value.content = "Quantum physics entanglement theory"
     mock_gen_llm.return_value.invoke.return_value.content = "Answer is that it's not covered in your uploaded materials."
 
     _ensure_course("Networks")

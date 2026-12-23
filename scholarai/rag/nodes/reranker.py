@@ -9,6 +9,7 @@ original retrieval order untouched.
 from __future__ import annotations
 
 import json
+import logging
 import re
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -17,6 +18,8 @@ from scholarai.config import get_settings
 from scholarai.llm import get_llm
 from scholarai.rag.prompts import RERANKER_SYSTEM
 from scholarai.rag.state import GraphState
+
+logger = logging.getLogger(__name__)
 
 # Keep each chunk preview short so the rerank prompt stays cheap.
 _PREVIEW_CHARS = 500
@@ -62,7 +65,8 @@ def rerank(state: GraphState) -> GraphState:
             [SystemMessage(content=RERANKER_SYSTEM), HumanMessage(content=human)]
         )
         scores = _parse_scores(getattr(resp, "content", str(resp)), len(retrieved))
-    except Exception:  # noqa: BLE001 — never let rerank break retrieval
+    except Exception as exc:  # noqa: BLE001 — never let rerank break retrieval
+        logger.warning("Reranker failed: %s", exc)
         scores = {}
 
     if not scores:

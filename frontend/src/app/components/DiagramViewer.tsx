@@ -205,7 +205,8 @@ export function DiagramViewer({ code, flush, title = "diagram", kind }: { code: 
             />
           </div>
         ) : (
-          <TransformWrapper initialScale={1} minScale={0.1} maxScale={8} centerOnInit style={{ width: "100%", height: "100%" }}>
+          <div className="w-full h-full">
+            <TransformWrapper initialScale={1} minScale={0.1} maxScale={8} centerOnInit>
             {({ zoomIn, zoomOut, resetTransform }) => (
               <>
                 <div className="absolute bottom-4 right-4 z-10 flex gap-2 rounded-lg border border-border bg-card/80 p-1.5 backdrop-blur shadow-sm">
@@ -241,6 +242,7 @@ export function DiagramViewer({ code, flush, title = "diagram", kind }: { code: 
               </>
             )}
           </TransformWrapper>
+          </div>
         )}
       </>
     );

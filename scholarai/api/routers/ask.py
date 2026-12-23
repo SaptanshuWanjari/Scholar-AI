@@ -61,6 +61,7 @@ async def ask_stream(payload: AskRequest) -> StreamingResponse:
     def event_stream():
         parts: list[str] = []
         final_sources: list = []
+        had_error = False
         try:
             for event in rag_service.stream_ask(
                 question, payload.course, payload.document, payload.route,
@@ -70,12 +71,15 @@ async def ask_stream(payload: AskRequest) -> StreamingResponse:
                     parts.append(event.get("value", ""))
                 elif event.get("type") == "done":
                     final_sources = event.get("sources", []) or []
+                elif event.get("type") == "error":
+                    had_error = True
                 yield f"data: {json.dumps(event)}\n\n"
         except Exception as exc:  # noqa: BLE001 — report errors over the stream
+            had_error = True
             err = {"type": "error", "value": str(exc)}
             yield f"data: {json.dumps(err)}\n\n"
         finally:
-            if session_id and parts:
+            if session_id and not had_error and parts:
                 chat_service.append_message(
                     session_id, "assistant", "".join(parts), final_sources
                 )

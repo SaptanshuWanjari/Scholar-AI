@@ -7,7 +7,7 @@ history is kept in-memory until persistence is justified.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from uuid import uuid4
 
 import gzip
@@ -66,14 +66,20 @@ def get_course(session: Session, name: str | None) -> "Course | None":
             return True
         return False
 
-    exact = session.query(Course).filter(func.lower(Course.name) == name.lower().strip()).first()
+    exact = (
+        session.query(Course)
+        .filter(Course.is_deleted == False, func.lower(Course.name) == name.lower().strip())
+        .first()
+    )
     if exact:
         return exact
 
-    for existing in session.query(Course).all():
-        if is_similar(name, existing.name):
-            return existing
-    
+    for course_id, course_name in (
+        session.query(Course.id, Course.name).filter(Course.is_deleted == False).all()
+    ):
+        if is_similar(name, course_name):
+            return session.get(Course, course_id)
+
     return None
 
 class Base(DeclarativeBase):
@@ -165,7 +171,7 @@ class Deck(Base, TrashMixin):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(256), nullable=False)
-    course: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    course: Mapped[str] = mapped_column(String(256), nullable=False, default="", index=True)
     color: Mapped[str] = mapped_column(String(16), nullable=False, default="#4f4d7a")
     # Dependency-engine link for exact mastery rollup (null = unlinked).
     concept_id: Mapped[int | None] = mapped_column(
@@ -206,7 +212,7 @@ class SavedQuiz(Base, TrashMixin):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     title: Mapped[str] = mapped_column(String(256), nullable=False)
-    course: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    course: Mapped[str] = mapped_column(String(256), nullable=False, default="", index=True)
     difficulty: Mapped[str] = mapped_column(String(16), nullable=False, default="Medium")
     questions: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     quality_score: Mapped[dict | None] = mapped_column(JSON, nullable=True)
@@ -227,7 +233,7 @@ class Notebook(Base, TrashMixin):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     title: Mapped[str] = mapped_column(String(256), nullable=False)
     subtitle: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    course: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    course: Mapped[str] = mapped_column(String(256), nullable=False, default="", index=True)
     color: Mapped[str] = mapped_column(String(16), nullable=False, default="#4f4d7a")
     blocks: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     tags: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
@@ -245,7 +251,7 @@ class Diagram(Base, TrashMixin):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     title: Mapped[str] = mapped_column(String(256), nullable=False)
-    course: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    course: Mapped[str] = mapped_column(String(256), nullable=False, default="", index=True)
     kind: Mapped[str] = mapped_column(String(64), nullable=False, default="Flowchart")
     syntax: Mapped[str] = mapped_column(Text, nullable=False)
     quality_score: Mapped[dict | None] = mapped_column(JSON, nullable=True)
@@ -262,7 +268,7 @@ class Mindmap(Base, TrashMixin):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     title: Mapped[str] = mapped_column(String(256), nullable=False)
-    course: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    course: Mapped[str] = mapped_column(String(256), nullable=False, default="", index=True)
     text: Mapped[str] = mapped_column(Text, nullable=False)
     quality_score: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -282,7 +288,7 @@ class Whiteboard(Base, TrashMixin):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     title: Mapped[str] = mapped_column(String(256), nullable=False)
-    course: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    course: Mapped[str] = mapped_column(String(256), nullable=False, default="", index=True)
     scene: Mapped[dict] = mapped_column(CompressedJSON, nullable=False, default=dict)
     thumbnail: Mapped[str | None] = mapped_column(Text, nullable=True)
     source: Mapped[str] = mapped_column(
@@ -341,7 +347,7 @@ class DifferenceTable(Base, TrashMixin):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     title: Mapped[str] = mapped_column(String(256), nullable=False)
-    course: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    course: Mapped[str] = mapped_column(String(256), nullable=False, default="", index=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     quality_score: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -355,7 +361,7 @@ class SavedRevision(Base, TrashMixin):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     title: Mapped[str] = mapped_column(String(256), nullable=False)
     topic: Mapped[str] = mapped_column(String(256), nullable=False, default="")
-    course: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    course: Mapped[str] = mapped_column(String(256), nullable=False, default="", index=True)
     format: Mapped[str] = mapped_column(String(64), nullable=False, default="notes")
     content: Mapped[str] = mapped_column(Text, nullable=False)
     # Dependency-engine link for exact mastery rollup (null = unlinked).
@@ -400,7 +406,7 @@ class Concept(Base):
     definition: Mapped[str] = mapped_column(Text, nullable=False, default="")
     summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
     cluster: Mapped[str] = mapped_column(String(16), nullable=False, default="rag")
-    course: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    course: Mapped[str] = mapped_column(String(256), nullable=False, default="", index=True)
     ref_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     source_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
@@ -430,7 +436,7 @@ class DepConcept(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(256), nullable=False)
-    course: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    course: Mapped[str] = mapped_column(String(256), nullable=False, default="", index=True)
     definition: Mapped[str] = mapped_column(Text, nullable=False, default="")
     difficulty: Mapped[str] = mapped_column(String(16), nullable=False, default="Medium")  # Easy|Medium|Hard
     importance: Mapped[float] = mapped_column(Float, nullable=False, default=0.5)  # 0-1
@@ -498,7 +504,7 @@ class QuestionPaper(Base, TrashMixin):
     __tablename__ = "question_papers"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    course: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    course: Mapped[str] = mapped_column(String(256), nullable=False, default="", index=True)
     title: Mapped[str] = mapped_column(String(512), nullable=False)
     year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     source_document: Mapped[str] = mapped_column(String(512), nullable=False, default="")
@@ -521,7 +527,7 @@ class PYQQuestion(Base, TrashMixin):
     paper_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("question_papers.id"), nullable=False, index=True
     )
-    course: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    course: Mapped[str] = mapped_column(String(256), nullable=False, default="", index=True)
     year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     text: Mapped[str] = mapped_column(Text, nullable=False)
     topic: Mapped[str] = mapped_column(String(256), nullable=False, default="General")
@@ -543,7 +549,7 @@ class TopicStat(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    course: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    course: Mapped[str] = mapped_column(String(256), nullable=False, default="", index=True)
     topic: Mapped[str] = mapped_column(String(256), nullable=False)
     # Dependency-engine link for exact mastery rollup (null = unlinked).
     concept_id: Mapped[int | None] = mapped_column(
@@ -566,7 +572,7 @@ class LearningPackage(Base, TrashMixin):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     title: Mapped[str] = mapped_column(String(256), nullable=False)  # the topic
-    course: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    course: Mapped[str] = mapped_column(String(256), nullable=False, default="", index=True)
     depth: Mapped[str] = mapped_column(String(16), nullable=False, default="standard")  # quick|standard|deep
     # Dependency-engine link for exact mastery rollup (null = unlinked).
     concept_id: Mapped[int | None] = mapped_column(
@@ -597,7 +603,7 @@ class LearningPath(Base, TrashMixin):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     title: Mapped[str] = mapped_column(String(256), nullable=False)  # the topic
-    course: Mapped[str] = mapped_column(String(256), nullable=False, default="")
+    course: Mapped[str] = mapped_column(String(256), nullable=False, default="", index=True)
     document: Mapped[str] = mapped_column(String(256), nullable=False, default="")
     overview: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     stages: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
@@ -618,7 +624,7 @@ class ExamSession(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     topic: Mapped[str] = mapped_column(String(256), nullable=False)
-    course: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    course: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     questions: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -658,7 +664,7 @@ class ChatSession(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     title: Mapped[str] = mapped_column(String(256), nullable=False, default="New chat")
-    course: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    course: Mapped[str | None] = mapped_column(String(256), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -764,8 +770,6 @@ class EmbeddingCache(Base):
 def get_cached_embedding(session: Session, query: str) -> list[float] | None:
     cache = session.get(EmbeddingCache, query)
     if cache:
-        cache.last_accessed = datetime.now()
-        session.commit()
         return cache.vector
     return None
 
@@ -777,38 +781,83 @@ _BATCH_BUFFER = 100
 
 
 def set_cached_embedding(session: Session, query: str, vector: list[float], max_size: int = 5000) -> None:
+    now = datetime.now(timezone.utc)
     cache = session.get(EmbeddingCache, query)
     if cache:
         cache.vector = vector
-        cache.last_accessed = datetime.now()
+        cache.last_accessed = now
     else:
-        cache = EmbeddingCache(query_text=query, vector=vector)
+        cache = EmbeddingCache(query_text=query, vector=vector, last_accessed=now)
         session.add(cache)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        cache = session.get(EmbeddingCache, query)
+        if cache:
+            cache.vector = vector
+            cache.last_accessed = now
+            session.commit()
 
     count = session.query(EmbeddingCache).count()
     if count > max_size + _BATCH_BUFFER:
-        oldest = session.query(EmbeddingCache).order_by(EmbeddingCache.last_accessed.asc()).limit(count - max_size).all()
-        for o in oldest:
-            session.delete(o)
-        session.commit()
+        oldest_keys = [
+            row[0]
+            for row in session.query(EmbeddingCache.query_text)
+            .order_by(EmbeddingCache.last_accessed.asc())
+            .limit(count - max_size)
+            .all()
+        ]
+        if oldest_keys:
+            session.query(EmbeddingCache).filter(
+                EmbeddingCache.query_text.in_(oldest_keys)
+            ).delete(synchronize_session=False)
+            session.commit()
 
 
 from sqlalchemy import event, text
 
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 @event.listens_for(Document, 'after_delete')
 def _cascade_delete_chat_messages(mapper, connection, target):
     """Cascade delete ChatMessages when Document is deleted."""
-    # SQLite JSON filtering via ORM can be tricky; we'll use a text query.
-    # The message sources JSON contains the document ID or title.
-    doc_id_str = str(target.id)
-    title_pattern = f'%"{target.title}"%'
-    doc_pattern = f'%"{doc_id_str}"%'
+    doc_pattern = f"%{target.id}%"
+    params: dict[str, object] = {"p_doc": doc_pattern}
+    where_clause = "sources LIKE :p_doc ESCAPE '\\'"
+    if target.title:
+        params["p_title"] = f"%{_escape_like(target.title)}%"
+        where_clause = f"({where_clause} OR sources LIKE :p_title ESCAPE '\\')"
 
-    connection.execute(
-        text("DELETE FROM chat_messages WHERE sources LIKE :p_title OR sources LIKE :p_doc"),
-        {"p_title": title_pattern, "p_doc": doc_pattern}
-    )
+    rows = connection.execute(
+        text(f"SELECT id, sources FROM chat_messages WHERE sources IS NOT NULL AND {where_clause}"),
+        params,
+    ).fetchall()
+
+    to_delete: list[int] = []
+    for msg_id, raw_sources in rows:
+        try:
+            sources = json.loads(raw_sources) if isinstance(raw_sources, str) else raw_sources
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(sources, list):
+            continue
+        for item in sources:
+            if not isinstance(item, dict):
+                continue
+            doc_id = item.get("document_id")
+            if doc_id is not None and (doc_id == target.id or str(doc_id) == str(target.id)):
+                to_delete.append(msg_id)
+                break
+            if target.title and item.get("title") == target.title:
+                to_delete.append(msg_id)
+                break
+
+    if to_delete:
+        connection.execute(ChatMessage.__table__.delete().where(ChatMessage.id.in_(to_delete)))
 
 
 class PluginState(Base):
@@ -831,8 +880,8 @@ class ProviderConfig(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     connected: Mapped[bool] = mapped_column(Boolean, default=False)
     default_model: Mapped[str | None] = mapped_column(String, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
 class UsageRecord(Base):
@@ -847,5 +896,5 @@ class UsageRecord(Base):
     input_tokens: Mapped[int] = mapped_column(Integer, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, default=0)
     cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
 

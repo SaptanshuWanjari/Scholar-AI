@@ -30,3 +30,49 @@ export function json(body: unknown): RequestInit {
     body: JSON.stringify(body),
   };
 }
+
+export async function consumeSSEStream(
+  body: ReadableStream<Uint8Array>,
+  onEvent: (evt: any) => void,
+): Promise<void> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  const emitFrame = (raw: string) => {
+    const line = raw.split("\n").find((l) => l.startsWith("data:"));
+    if (!line) return;
+    let evt: any;
+    try {
+      evt = JSON.parse(line.slice(5).trim());
+    } catch {
+      return;
+    }
+    onEvent(evt);
+  };
+
+  const drainFrames = (flushAll = false) => {
+    buffer = buffer.replace(/\r\n/g, "\n");
+    let idx: number;
+    while ((idx = buffer.indexOf("\n\n")) >= 0) {
+      const raw = buffer.slice(0, idx);
+      buffer = buffer.slice(idx + 2);
+      emitFrame(raw);
+    }
+    if (flushAll && buffer.trim()) {
+      emitFrame(buffer);
+      buffer = "";
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) {
+      buffer += decoder.decode();
+      drainFrames(true);
+      break;
+    }
+    buffer += decoder.decode(value, { stream: true });
+    drainFrames();
+  }
+}

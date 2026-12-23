@@ -95,7 +95,7 @@ def test_note_syncs_to_notebook():
     text = blocks[0]["text"]
     assert "Insight" in text and "💡" in text
     assert "Big idea here" in text
-    assert f"#doc{doc_id}-p1" in text
+    assert f"#{doc_id}-n" in text
 
 
 def test_whiteboard_document_link_and_filter():

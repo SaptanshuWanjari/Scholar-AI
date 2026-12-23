@@ -5,47 +5,55 @@ Uses the ``settings.db_path`` (``data/scholar.db``) by default.
 
 from __future__ import annotations
 
-from typing import Generator
+import threading
 
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from scholarai.config import get_settings
 
 _engine: Engine | None = None
 _session_factory: sessionmaker[Session] | None = None
+_lock = threading.RLock()
+
+
+def _configure_sqlite_pragmas(dbapi_connection, _connection_record) -> None:
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.execute("PRAGMA journal_mode=WAL")
+    cursor.execute("PRAGMA busy_timeout=5000")
+    cursor.close()
 
 
 def get_engine() -> Engine:
     global _engine
     if _engine is None:
-        s = get_settings()
-        _engine = create_engine(f"sqlite:///{s.db_path}", echo=False)
+        with _lock:
+            if _engine is None:
+                s = get_settings()
+                engine = create_engine(f"sqlite:///{s.db_path}", echo=False)
+                event.listen(engine, "connect", _configure_sqlite_pragmas)
+                _engine = engine
     return _engine
 
 
 def get_session() -> Session:
     global _session_factory
     if _session_factory is None:
-        _session_factory = sessionmaker(bind=get_engine())
+        with _lock:
+            if _session_factory is None:
+                _session_factory = sessionmaker(bind=get_engine())
     return _session_factory()
-
-
-def get_db() -> Generator[Session, None, None]:
-    session = get_session()
-    try:
-        yield session
-    finally:
-        session.close()
 
 
 def reset_engine() -> None:
     """Drop the cached engine + session factory (used in tests)."""
     global _engine, _session_factory
-    if _engine is not None:
-        _engine.dispose()
-    _engine = None
-    _session_factory = None
+    with _lock:
+        if _engine is not None:
+            _engine.dispose()
+        _engine = None
+        _session_factory = None
 
 
 def init_db() -> None:
@@ -167,8 +175,12 @@ _ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
     ],
     "whiteboards": [
         ("deleted_at", "TEXT"),
+        ("source", "VARCHAR(16) NOT NULL DEFAULT 'manual'"),
+        ("status", "VARCHAR(16) NOT NULL DEFAULT 'saved'"),
+        ("concept_id", "INTEGER"),
         ("document_id", "INTEGER"),
         ("page_number", "INTEGER"),
+        ("updated_at", "DATETIME DEFAULT '2025-01-01 00:00:00'"),
         ("last_opened_at", "DATETIME DEFAULT '2025-01-01 00:00:00'"),
         ("is_deleted", "BOOLEAN NOT NULL DEFAULT 0"),
         ("archived", "BOOLEAN NOT NULL DEFAULT 0"),
@@ -194,7 +206,7 @@ _ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
 
 
 def _ensure_columns() -> None:
-    """Add any newly-introduced columns to existing tables (idempotent).
+    """Add any newly-introduced columns and missing indexes to existing tables (idempotent).
 
     All ALTER TABLE statements run inside a single transaction via
     ``engine.begin()`` — SQLite supports transactional DDL, so any
@@ -202,6 +214,7 @@ def _ensure_columns() -> None:
     consistent.
     """
     from sqlalchemy import inspect, text
+    from scholarai.storage.models import Base
 
     engine = get_engine()
     inspector = inspect(engine)
@@ -228,3 +241,12 @@ def _ensure_columns() -> None:
                             "ALTER TABLE %s ADD COLUMN %s failed", table, name
                         )
                         raise
+        for table in existing_tables:
+            sa_table = Base.metadata.tables.get(table)
+            if sa_table is None:
+                continue
+            existing_indexes = {idx["name"] for idx in inspector.get_indexes(table)}
+            for idx in sa_table.indexes:
+                if idx.name and idx.name not in existing_indexes:
+                    col_list = ", ".join(c.name for c in idx.columns)
+                    conn.execute(text(f"CREATE INDEX IF NOT EXISTS {idx.name} ON {table} ({col_list})"))

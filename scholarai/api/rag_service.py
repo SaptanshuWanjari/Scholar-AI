@@ -11,18 +11,14 @@ from __future__ import annotations
 import threading
 from typing import Any, Iterator
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 
 from scholarai.config import get_settings
 from scholarai.llm import get_llm
-from scholarai.rag.graph import get_rag_app
-from scholarai.rag.nodes.generator import _ROUTE_PROMPTS
-from scholarai.api.prompt_service import active_body
-from scholarai.rag.nodes.reranker import rerank
-from scholarai.rag.nodes.retriever import retrieve
-from scholarai.rag.nodes.router import route_query
-from scholarai.rag.nodes.verifier import verify
-from scholarai.rag.prompts import FALLBACK_SYSTEM, GENERATOR_SYSTEM, NOT_GROUNDED, QA_PROMPT_TEMPLATE
+from scholarai.rag.graph import get_rag_app, get_retrieval_app
+from scholarai.rag.nodes.data_analyzer import analyze_data
+from scholarai.rag.nodes.generator import _build_generation_prompt
+from scholarai.rag.prompts import FALLBACK_SYSTEM
 from scholarai.rag.state import GraphState
 
 # A small, stable palette so each course gets a consistent accent colour.
@@ -54,7 +50,7 @@ def course_color(course_id: int) -> str:
 def _similarity(distance: float | None) -> float:
     """Map LanceDB cosine distance (lower = closer) to a 0..1 similarity."""
     if distance is None:
-        return 0.0
+        return 0.5
     return round(max(0.0, min(1.0, 1.0 - distance)), 4)
 
 
@@ -132,13 +128,6 @@ _STRICT_NOT_FOUND = (
     "Try switching to AI Fallback mode if you want the model to use its own knowledge."
 )
 
-_SOCRATIC_PREFIX = (
-    "You are a Socratic tutor. Do NOT give the direct answer. "
-    "Instead, guide the student step-by-step using probing questions and short hints. "
-    "Only reveal the answer if the user explicitly says they are stuck or asks you to. "
-    "Acknowledge what the student says before asking the next guiding question.\n\n"
-)
-
 
 def run_ask(
     question: str,
@@ -161,13 +150,15 @@ def run_ask(
         if detail and detail.get("messages"):
             state["chat_history"] = detail["messages"]
             
+    if route:
+        state["route"] = route
     if search_query:
         state["search_query"] = search_query
     if socratic:
         state["socratic"] = True
     if highlights_only:
         state["highlights_only"] = True
-        
+
     result = get_rag_app().invoke(state)
 
     retrieved = result.get("retrieved", []) or []
@@ -213,150 +204,6 @@ def run_ask(
     }
 
 
-def _lookup_concepts(query: str, course: str | None = None) -> str:
-    """Return formatted concept definitions for any KG concepts mentioned in query.
-
-    Case-insensitive substring match against Concept.name. Returns empty string
-    if no concepts match, the KG is empty, or there's nothing to enrich with.
-    Capped at 5 concepts to keep context lean.
-    """
-    if not query:
-        return ""
-
-    from scholarai.storage import get_session
-    from scholarai.storage.models import Concept, ConceptEdge
-
-    session = get_session()
-    try:
-        q = session.query(Concept)
-        if course:
-            q = q.filter(Concept.course == course)
-        concepts = q.all()
-        if not concepts:
-            return ""
-
-        query_lower = query.lower()
-        matched: list[Concept] = []
-        for c in concepts:
-            if c.name.lower() in query_lower:
-                matched.append(c)
-                if len(matched) >= 5:
-                    break
-
-        if not matched:
-            return ""
-
-        matched_ids = {c.id for c in matched}
-        edges = (
-            session.query(ConceptEdge)
-            .filter(
-                ConceptEdge.source_id.in_(matched_ids)
-                | ConceptEdge.target_id.in_(matched_ids)
-            )
-            .all()
-        )
-        all_ids = matched_ids | {e.source_id for e in edges} | {e.target_id for e in edges}
-        name_map = {c.id: c.name for c in session.query(Concept).filter(Concept.id.in_(all_ids)).all()}
-
-        related_by_id: dict[int, list[str]] = {cid: [] for cid in matched_ids}
-        for e in edges:
-            if e.source_id in matched_ids:
-                peer = name_map.get(e.target_id)
-                if peer:
-                    related_by_id[e.source_id].append(peer)
-            if e.target_id in matched_ids:
-                peer = name_map.get(e.source_id)
-                if peer:
-                    related_by_id[e.target_id].append(peer)
-
-        parts = []
-        for c in matched:
-            definition = c.definition or c.description or ""
-            related = related_by_id.get(c.id, [])
-            line = f"• **{c.name}**"
-            if definition:
-                line += f": {definition}"
-            if related:
-                seen: list[str] = []
-                uniq = [r for r in related if not (r in seen or seen.append(r))]
-                line += f"\n  Related: {', '.join(uniq[:8])}"
-            parts.append(line)
-
-        return "\n\n".join(parts)
-    finally:
-        session.close()
-
-
-def _build_generation_prompt(state: GraphState, socratic: bool = False) -> list:
-    """Assemble LangChain messages statically pinned for KV cache."""
-    route = state.get("route", "quick_qa")
-    history = state.get("chat_history", [])
-    
-    first_assistant = next((m for m in history if m["role"] == "assistant"), None)
-    if first_assistant and first_assistant.get("sources"):
-        chunks = first_assistant["sources"]
-    else:
-        chunks = state.get("retrieved", [])
-
-    context_parts: list[str] = []
-    citations: list[str] = []
-    seen: set[str] = set()
-    for ch in chunks:
-        st = ch.get("source_type", "text") or ch.get("sourceType", "text")
-        title = ch.get("title", "Untitled")
-        page = ch.get("page", 0)
-        text = ch.get("text", "")
-        if not text and ch.get("snippet"):
-            text = ch.get("snippet")
-            
-        kind = "" if st in ("text", None) else f", {st}"
-        context_parts.append(f"[Source: {title}, p.{page}{kind}]\n{text}")
-        cite = f"[{title}, p.{page}]"
-        if cite not in seen:
-            seen.add(cite)
-            citations.append(cite)
-
-    context = "\n\n---\n\n".join(context_parts)
-    
-    course_name = state.get("course")
-    custom_system_prompt = ""
-    if course_name:
-        from scholarai.storage import get_session
-        from scholarai.storage.models import get_course
-        session = get_session()
-        try:
-            course_obj = get_course(session, course_name)
-            if course_obj and course_obj.system_prompt:
-                custom_system_prompt = course_obj.system_prompt + "\n\n"
-        finally:
-            session.close()
-
-    system = active_body(route) or _ROUTE_PROMPTS.get(route, GENERATOR_SYSTEM)
-    if custom_system_prompt:
-        system = custom_system_prompt + system
-        
-    if socratic:
-        system = _SOCRATIC_PREFIX + system
-        
-    system += f"\n\nContext from your uploaded materials:\n{context}"
-
-    concepts_context = _lookup_concepts(state.get("query", ""), state.get("course"))
-    if concepts_context:
-        system += f"\n\nKnowledge Graph Concepts:\n{concepts_context}"
-
-    messages = [SystemMessage(content=system)]
-    
-    for msg in history:
-        if msg["role"] == "user":
-            messages.append(HumanMessage(content=msg["content"]))
-        elif msg["role"] == "assistant":
-            messages.append(AIMessage(content=msg["content"]))
-            
-    user_query = f"Available sources: {', '.join(citations)}\n\nStudent's question: {state['query']}\n\nAnswer:"
-    messages.append(HumanMessage(content=user_query))
-    return messages
-
-
 def stream_ask(
     question: str,
     course: str | None = None,
@@ -382,7 +229,9 @@ def stream_ask(
         detail = get_session_detail(session_id)
         if detail and detail.get("messages"):
             state["chat_history"] = detail["messages"]
-            
+
+    if route:
+        state["route"] = route
     if search_query:
         state["search_query"] = search_query
     if socratic:
@@ -390,11 +239,8 @@ def stream_ask(
     if highlights_only:
         state["highlights_only"] = True
 
-    # Router (LLM classify unless route forced) → retrieve → rerank → verify.
-    state = route_query(state)
-    state = retrieve(state)
-    state = rerank(state)
-    state = verify(state)
+    # Run the same pre-generation graph as get_rag_app() (router → decompose → CRAG loop).
+    state = get_retrieval_app().invoke(state)
 
     retrieved = state.get("retrieved", []) or []
     grounded = bool(state.get("grounded", False))
@@ -439,13 +285,19 @@ def stream_ask(
         }
         return
 
-    messages = _build_generation_prompt(state, socratic=socratic)
-    llm = get_llm(used_route or "quick_qa")
-    with _llm_semaphore:
-        for chunk in llm.stream(messages):
-            piece = getattr(chunk, "content", "") or ""
-            if piece:
-                yield {"type": "token", "value": piece}
+    if used_route == "data_qa":
+        state = analyze_data(state)
+        answer = state.get("answer", "")
+        if answer:
+            yield {"type": "token", "value": answer}
+    else:
+        messages = _build_generation_prompt(state, socratic=socratic)
+        llm = get_llm(used_route or "quick_qa")
+        with _llm_semaphore:
+            for chunk in llm.stream(messages):
+                piece = getattr(chunk, "content", "") or ""
+                if piece:
+                    yield {"type": "token", "value": piece}
 
     yield {
         "type": "done",

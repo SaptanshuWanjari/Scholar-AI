@@ -1,7 +1,10 @@
 import asyncio
+import pytest
 from fastapi import FastAPI
 from scholarai.api.app import lifespan
 
+
+@pytest.mark.anyio
 async def test():
     app = FastAPI()
     async with lifespan(app):

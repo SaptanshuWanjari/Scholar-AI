@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 
 import logging
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -48,11 +48,17 @@ async def lifespan(app: FastAPI):
     
     import asyncio
     from scholarai.api.rag_service import warmup_embedding_cache
-    asyncio.create_task(warmup_embedding_cache())
     from scholarai.services.backup_service import start_backup_scheduler
-    asyncio.create_task(start_backup_scheduler())
+
+    bg_tasks = [
+        asyncio.create_task(warmup_embedding_cache()),
+        asyncio.create_task(start_backup_scheduler()),
+    ]
 
     yield
+    for task in bg_tasks:
+        task.cancel()
+    await asyncio.gather(*bg_tasks, return_exceptions=True)
     stop_pool()
 
 
@@ -73,6 +79,7 @@ def create_app() -> FastAPI:
             "http://localhost:5173",
             "http://127.0.0.1:5173",
             "http://localhost:3000",
+            "http://127.0.0.1:3000",
         ]
 
     app.add_middleware(
@@ -158,10 +165,10 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(Exception)
     async def unhandled_error_handler(request: Request, exc: Exception):
-        logger.warning("Unhandled exception at %s: %s", request.url.path, exc)
+        logger.exception("Unhandled exception at %s", request.url.path)
         return JSONResponse(
             status_code=500,
-            content={"detail": str(exc)},
+            content={"detail": "Internal server error"},
         )
 
     @app.get("/api/health", tags=["health"])
@@ -188,13 +195,10 @@ def create_app() -> FastAPI:
                     ollama_reachable = True
                     data = resp.json()
                     models = [m.get("name") for m in data.get("models", [])]
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Ollama health check failed: %s", exc)
 
         # Get embedding model from UI settings if proxy is enabled
-        from scholarai.api.routers.settings import _load as load_settings
-        ui = load_settings()
-        use_proxy = ui.get("useOllamaProxy", settings.ollama.use_proxy)
         if use_proxy:
             # Use first embedding model from proxy if available
             embed_models = [m for m in models if "embed" in m.lower()]
@@ -209,6 +213,14 @@ def create_app() -> FastAPI:
             "embed_available": embed_available,
             "embed_model": embed_model,
         }
+
+    @app.api_route(
+        "/api/{path:path}",
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
+        include_in_schema=False,
+    )
+    async def api_not_found(path: str):
+        raise HTTPException(status_code=404, detail=f"Not found: /api/{path}")
 
     frontend_dist = Path(__file__).parent.parent.parent / "frontend" / "dist"
     if frontend_dist.exists():

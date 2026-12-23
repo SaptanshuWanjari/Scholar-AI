@@ -8,11 +8,14 @@ call, and strips out Incorrect chunks.
 from __future__ import annotations
 import copy
 import json
+import logging
 import re
 
 from scholarai.llm import get_llm
 from scholarai.rag.prompts import CRAG_VERIFIER_SYSTEM, CRAG_REFINER_SYSTEM
 from scholarai.rag.state import GraphState
+
+logger = logging.getLogger(__name__)
 
 
 BATCHED_VERIFIER_SYSTEM = """\
@@ -35,16 +38,28 @@ def _split_into_sentences(text: str) -> list[str]:
     return [s for s in sentences if s.strip()]
 
 
-def _parse_json(content: str) -> dict:
-    content = content.strip()
+def parse_json_object(text: str) -> dict | None:
+    """Parse a JSON object from LLM output, stripping markdown fences with regex fallback."""
+    content = text.strip()
     if content.startswith("```json"):
-        content = content[7:-3].strip()
+        content = content[7:]
     elif content.startswith("```"):
-        content = content[3:-3].strip()
+        content = content[3:]
+    if content.endswith("```"):
+        content = content[:-3]
+    content = content.strip()
     try:
-        return json.loads(content)
+        data = json.loads(content)
+        return data if isinstance(data, dict) else None
     except json.JSONDecodeError:
-        return {}
+        match = re.search(r"\{.*\}", content, re.DOTALL)
+        if not match:
+            return None
+        try:
+            data = json.loads(match.group(0))
+            return data if isinstance(data, dict) else None
+        except json.JSONDecodeError:
+            return None
 
 
 def verify(state: GraphState) -> GraphState:
@@ -62,11 +77,17 @@ def verify(state: GraphState) -> GraphState:
         f"[{i}] {(ch.get('text') or '').strip()[:800]}"
         for i, ch in enumerate(chunks)
     )
-    resp = llm.invoke([
-        {"role": "system", "content": BATCHED_VERIFIER_SYSTEM},
-        {"role": "user", "content": f"Query: {query}\n\nChunks:\n{listing}"},
-    ])
-    scores = _parse_json(resp.content)
+    try:
+        resp = llm.invoke([
+            {"role": "system", "content": BATCHED_VERIFIER_SYSTEM},
+            {"role": "user", "content": f"Query: {query}\n\nChunks:\n{listing}"},
+        ])
+        scores = parse_json_object(resp.content) or {}
+    except Exception as exc:
+        logger.warning("Verifier LLM call failed: %s", exc)
+        state["grounded"] = False
+        state["retrieved"] = []
+        return state
     if not scores:
         state["grounded"] = False
         state["retrieved"] = []
@@ -98,11 +119,15 @@ def verify(state: GraphState) -> GraphState:
 
     if chunk_sentence_map:
         refiner_prompt = "Query: {}\n\n{}".format(query, "\n\n".join(all_sentences_parts))
-        ref_resp = llm.invoke([
-            {"role": "system", "content": BATCHED_REFINER_SYSTEM},
-            {"role": "user", "content": refiner_prompt},
-        ])
-        all_scores = _parse_json(ref_resp.content)
+        try:
+            ref_resp = llm.invoke([
+                {"role": "system", "content": BATCHED_REFINER_SYSTEM},
+                {"role": "user", "content": refiner_prompt},
+            ])
+            all_scores = parse_json_object(ref_resp.content) or {}
+        except Exception as exc:
+            logger.warning("Refiner LLM call failed: %s", exc)
+            all_scores = {}
     else:
         all_scores = {}
 

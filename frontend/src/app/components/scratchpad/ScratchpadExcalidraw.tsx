@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { Excalidraw } from "@excalidraw/excalidraw";
+import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 
 import { ExcalidrawFooter } from "./ExcalidrawFooter";
@@ -15,7 +16,7 @@ function loadScene() {
 }
 
 export function ScratchpadExcalidraw() {
-  const apiRef = useRef<any>(null);
+  const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
   const initialSceneRef = useRef(loadScene());
 
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -26,7 +27,7 @@ export function ScratchpadExcalidraw() {
       <div className="h-full w-full">
         <Excalidraw
           initialData={initialSceneRef.current}
-          excalidrawAPI={(api) => {
+          excalidrawAPI={(api: ExcalidrawImperativeAPI) => {
             apiRef.current = api;
           }}
           onChange={(elements: readonly any[], appState: any, files: any) => {

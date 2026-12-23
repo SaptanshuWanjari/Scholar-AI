@@ -49,8 +49,13 @@ def _db():
     return lancedb.connect(str(s.lancedb_path))
 
 
+def _table_names(db) -> list[str]:
+    res = db.list_tables()
+    return list(getattr(res, "tables", res))
+
+
 def _has_table() -> bool:
-    return TABLE_NAME in _db().table_names()
+    return TABLE_NAME in _table_names(_db())
 
 
 def _open_table():
@@ -65,7 +70,8 @@ def has_document_chunks(document_id: int) -> bool:
     tbl = _open_table()
     try:
         count = tbl.count_rows(f"document_id = {str(document_id)}")
-    except Exception:
+    except Exception as exc:
+        logger.warning("has_document_chunks failed for document_id=%s: %s", document_id, exc)
         return False
     return count > 0
 
@@ -77,7 +83,8 @@ def count_source_type(source_type: str) -> int:
     tbl = _open_table()
     try:
         return tbl.count_rows(f"source_type = {_quote(source_type)}")
-    except Exception:
+    except Exception as exc:
+        logger.warning("count_source_type failed for %s: %s", source_type, exc)
         return 0
 
 
@@ -186,7 +193,8 @@ def search(query_vector: list[float], top_k: int = 5, offset: int = 0, course: s
     if return_count:
         try:
             total = tbl.count_rows(where_clause) if where_clause else tbl.count_rows()
-        except Exception:
+        except Exception as exc:
+            logger.warning("search count_rows failed: %s", exc)
             total = len(results)
         return results, total
         
@@ -209,7 +217,8 @@ def get_document_chunks(document_id: int, limit: int = 10_000, offset: int = 0, 
             total = tbl.count_rows(where_clause)
             return results, total
         return results
-    except Exception:
+    except Exception as exc:
+        logger.warning("get_document_chunks failed for document_id=%s: %s", document_id, exc)
         return ([], 0) if return_count else []
 
 
@@ -231,7 +240,8 @@ def all_chunks(course: str | None = None, limit: int = 5000, offset: int = 0, re
             total = tbl.count_rows(where_clause) if where_clause else tbl.count_rows()
             return results, total
         return results
-    except Exception:
+    except Exception as exc:
+        logger.warning("all_chunks failed: %s", exc)
         return ([], 0) if return_count else []
 
 
@@ -263,7 +273,7 @@ def hybrid_search(
     Falls back to pure vector search if the FTS index is unavailable.
     """
     if not _has_table():
-        return []
+        return ([], 0) if return_count else []
 
     tbl = _open_table()
     filters = []
@@ -281,14 +291,15 @@ def hybrid_search(
         vq = vq.where(where_clause, prefilter=True)
     try:
         vector_results = vq.to_list()
-    except Exception:
+    except Exception as exc:
+        logger.warning("hybrid_search vector query failed: %s", exc)
         vector_results = []
 
     # BM25 / FTS search.
     try:
         fq = tbl.search(query_text, query_type="fts").limit(fetch_n)
         if where_clause:
-            fq = fq.where(where_clause)
+            fq = fq.where(where_clause, prefilter=True)
         bm25_results = fq.to_list()
     except Exception:
         return search(query_vector, top_k=top_k, offset=offset, course=course, document_id=document_id, return_count=return_count)
@@ -316,7 +327,8 @@ def hybrid_search(
     if return_count:
         try:
             total = tbl.count_rows(where_clause) if where_clause else tbl.count_rows()
-        except Exception:
+        except Exception as exc:
+            logger.warning("hybrid_search count_rows failed: %s", exc)
             total = len(ranked)
         return results, total
         
@@ -331,10 +343,11 @@ def _noteb_table() -> lancedb.table.LanceTable | None:
     """Open the notebook_chunks table, or None if it doesn't exist."""
     try:
         db = _db()
-        if NOTEB_TABLE_NAME not in db.list_tables():
+        if NOTEB_TABLE_NAME not in _table_names(db):
             return None
         return db.open_table(NOTEB_TABLE_NAME)
-    except Exception:
+    except Exception as exc:
+        logger.warning("_noteb_table failed: %s", exc)
         return None
 
 
@@ -388,7 +401,7 @@ def add_notebook_chunks(
 
     db = _db()
     try:
-        if NOTEB_TABLE_NAME in db.list_tables():
+        if NOTEB_TABLE_NAME in _table_names(db):
             db.open_table(NOTEB_TABLE_NAME).add(rows)
         else:
             db.create_table(NOTEB_TABLE_NAME, data=rows)
@@ -421,8 +434,8 @@ def delete_notebook_chunks(notebook_id: int) -> None:
     if tbl is not None:
         try:
             tbl.delete(f"notebook_id = {str(notebook_id)}")
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("delete_notebook_chunks failed for notebook_id=%s: %s", notebook_id, exc)
 
 
 def search_notebook_chunks(
@@ -475,7 +488,8 @@ def detect_overlapping_document(
             q = q.where(f"course = {_quote(course)}", prefilter=True)
         try:
             results = q.to_list()
-        except Exception:
+        except Exception as exc:
+            logger.warning("detect_overlapping_document search failed: %s", exc)
             continue
         if results:
             doc_id = results[0].get("document_id")

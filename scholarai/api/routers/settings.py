@@ -89,8 +89,9 @@ def _defaults() -> dict:
         pass
     
     # When proxy is enabled, use first available model for fast/reasoning
-    fast_model = routing.get("quick_qa", "qwen3:8b")
-    reasoning_model = routing.get("deep_analysis", routing.get("quick_qa", "qwen3:8b"))
+    default_model = routing.get("quick_qa") or next(iter(routing.values()), "")
+    fast_model = routing.get("quick_qa", default_model)
+    reasoning_model = routing.get("deep_analysis", default_model)
     try:
         from scholarai.api.routers.settings import _load as load_settings
         ui = load_settings()

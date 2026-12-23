@@ -1,5 +1,5 @@
 import type { Source } from "../types";
-import { request, json, BASE } from "./client";
+import { request, json, BASE, consumeSSEStream } from "./client";
 
 // ---- Ask ----
 export interface AskResponse {
@@ -99,29 +99,14 @@ export const askApi = {
       handlers.onError?.(msg);
       return;
     }
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      let idx: number;
-      while ((idx = buffer.indexOf("\n\n")) >= 0) {
-        const raw = buffer.slice(0, idx);
-        buffer = buffer.slice(idx + 2);
-        const line = raw.split("\n").find((l) => l.startsWith("data:"));
-        if (!line) continue;
-        let evt: any;
-        try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
-        if (evt.type === "token") handlers.onToken(evt.value);
-        else if (evt.type === "done")
-          handlers.onDone?.({ sources: evt.sources, confidence: evt.confidence, grounded: evt.grounded, route: evt.route ?? "" });
-        else if (evt.type === "error") {
-          handlers.onError?.(evt.value);
-        }
+    await consumeSSEStream(res.body, (evt) => {
+      if (evt.type === "token") handlers.onToken(evt.value);
+      else if (evt.type === "done")
+        handlers.onDone?.({ sources: evt.sources, confidence: evt.confidence, grounded: evt.grounded, route: evt.route ?? "" });
+      else if (evt.type === "error") {
+        handlers.onError?.(evt.value);
       }
-    }
+    });
   },
 
   // ---- Trace ----

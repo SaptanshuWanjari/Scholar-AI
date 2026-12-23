@@ -15,6 +15,8 @@ import re
 import urllib.parse
 import zipfile
 
+from sqlalchemy.orm import selectinload
+
 from scholarai.storage import get_session
 from scholarai.storage.models import (
     Course, Deck, Diagram, DifferenceTable, Document, LearningPackage,
@@ -330,7 +332,7 @@ def _artifact_files(session, course_name: str) -> dict[str, str]:
     for row in session.query(DifferenceTable).filter(DifferenceTable.course == course_name, DifferenceTable.is_deleted == False).all():
         files[f"difference-tables/{_slug(row.title)}-{row.id}.md"] = f"# {row.title}\n\n{row.content}".strip()
 
-    for row in session.query(Deck).filter(Deck.course == course_name, Deck.is_deleted == False).all():
+    for row in session.query(Deck).options(selectinload(Deck.cards)).filter(Deck.course == course_name, Deck.is_deleted == False).all():
         body = artifact_payload_to_markdown(
             "flashcards", {"cards": [{"front": c.front, "back": c.back} for c in row.cards]}
         )

@@ -138,7 +138,7 @@ export function Whiteboards() {
                 updated={wb.updated}
                 revisions={wb.revisions}
                 status={wb.status}
-                deletedAt={wb.deletedAt}
+                deletedAt={wb.deletedAt ?? undefined}
                 onClick={() => navigate(`/whiteboards/${wb.id}`)}
                 onArchive={activeTab === "active" ? () => archive(wb.id) : undefined}
                 onMoveToBin={activeTab === "active" || activeTab === "archived" ? () => moveToBin(wb.id) : undefined}
