@@ -18,9 +18,7 @@ import { KNOWN_PLUGINS } from "./plugins/registry";
 import { usePluginStore } from "./plugins/usePluginStore";
 import { useSettingsStore } from "./stores/useSettingsStore";
 
-const Dashboard = lazy(() =>
-  import("./pages/Dashboard").then((m) => ({ default: m.Dashboard })),
-);
+import { Dashboard } from "./pages/Dashboard";
 const KnowledgeBase = lazy(() =>
   import("./pages/KnowledgeBase").then((m) => ({ default: m.KnowledgeBase })),
 );

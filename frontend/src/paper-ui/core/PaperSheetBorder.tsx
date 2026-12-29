@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/paper-ui/utils";
 import { usePaperTheme } from "@/paper-ui/core";
 
@@ -132,7 +132,7 @@ export function PaperSheetBorder({
   const resolvedFill = fill ?? t.surface;
   const resolvedStroke = stroke ?? t.stroke;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const host = hostRef.current;
     const parent = host?.parentElement;
     if (!parent) return;

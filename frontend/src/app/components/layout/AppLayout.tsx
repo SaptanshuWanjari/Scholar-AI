@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { Outlet } from "react-router";
 import { AlertTriangle, X } from "lucide-react";
 import { AppSidebar } from "./AppSidebar";
@@ -13,6 +13,7 @@ import { useUIStore } from "../../stores/useUIStore";
 import { useEmbeddingStore } from "../../stores/useEmbeddingStore";
 import { SketchBorder } from "@/paper-ui/core";
 import { PaperButton } from "@paper-ui/components/buttons";
+import PageLoading from "../ui/PageLoading";
 import { api } from "../../lib/api";
 
 function EmbeddingBanner() {
@@ -86,7 +87,9 @@ export function AppLayout() {
         {!readingMode && <Topbar />}
         {!readingMode && <EmbeddingBanner />}
         <main className="min-h-0 flex-1 flex flex-col overflow-hidden">
-          <Outlet />
+          <Suspense fallback={<PageLoading />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
       <CommandMenu />

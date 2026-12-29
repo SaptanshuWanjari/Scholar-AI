@@ -1,9 +1,11 @@
-import { Loader2 } from "lucide-react";
+import { Spinner } from "@paper-ui/components/loading";
 
 export default function PageLoading() {
   return (
-    <div className="flex items-center justify-center h-[60vh]">
-      <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+    <div className="flex h-[60vh] items-center justify-center bg-paper-bg">
+      <Spinner variant="scribble" size="lg" color="ink">
+        <Spinner.Label>Loading…</Spinner.Label>
+      </Spinner>
     </div>
   );
 }

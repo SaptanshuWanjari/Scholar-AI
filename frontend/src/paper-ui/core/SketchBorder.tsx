@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import rough from "roughjs/bin/rough";
 import { cn } from "@/paper-ui/utils";
 import { usePaperTheme } from "@/paper-ui/core";
@@ -61,7 +61,7 @@ export function SketchBorder({
 
   // Track the parent element's BORDER box (includes padding) so the drawn
   // surface aligns with the element's outer edge and existing paddings work.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const host = hostRef.current;
     const parent = host?.parentElement;
     if (!parent) return;
@@ -79,7 +79,7 @@ export function SketchBorder({
   }, []);
 
   // Draw / redraw the rough shape (fill + stroke in one path).
-  useEffect(() => {
+  useLayoutEffect(() => {
     const svg = svgRef.current;
     const { w, h } = size;
     if (!svg || w < 2 || h < 2) return;
