@@ -1,0 +1,16 @@
+[workspace]
+members = [
+    "crates/scholar-core",
+    "crates/scholar-text",
+    "crates/scholar-python",
+]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "MIT"
+
+[workspace.dependencies]
+thiserror = "2"
+pyo3 = "0.30"
