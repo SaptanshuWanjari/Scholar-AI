@@ -1,0 +1,16 @@
+[package]
+name = "scholar-text"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+scholar-core = { path = "../scholar-core" }
+
+[dev-dependencies]
+criterion = "0.5"
+proptest = "1"
+
+[[bench]]
+name = "chunker"
+harness = false

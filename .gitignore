@@ -25,3 +25,4 @@ bak/
 .opencode/*
 /.idea/
 scholar.key
+rust/target/

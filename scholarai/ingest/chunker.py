@@ -8,8 +8,21 @@ falls back to a simple sliding window for that section).
 
 from __future__ import annotations
 
+import importlib
+
 from scholarai.config import get_settings
 from scholarai.ingest.loaders import Page
+
+
+def _load_rust_chunker():
+    """Import scholar_rust explicitly; never silently fall back to Python."""
+    try:
+        return importlib.import_module("scholar_rust")
+    except ImportError as exc:
+        raise RuntimeError(
+            "chunking.backend='rust' is selected, but 'scholar_rust' could not be imported. "
+            "Build it with: uv run maturin develop -m rust/crates/scholar-python/Cargo.toml"
+        ) from exc
 
 
 def chunk_pages(pages: list[Page]) -> list[dict]:
@@ -21,9 +34,24 @@ def chunk_pages(pages: list[Page]) -> list[dict]:
     s = get_settings()
     budget = s.chunking.chunk_size
     overlap = s.chunking.chunk_overlap
+    backend = s.chunking.backend
+
+    rust_batch_results: dict[int, list[str]] = {}
+    if backend == "rust":
+        rust_mod = _load_rust_chunker()
+        text_indices: list[int] = []
+        text_inputs: list[str] = []
+        for idx, page in enumerate(pages):
+            if getattr(page, "source_type", "text") == "text":
+                text_indices.append(idx)
+                text_inputs.append(page.text)
+        if text_inputs:
+            batched = rust_mod.chunk_texts_batch(text_inputs, budget, overlap)
+            rust_batch_results = dict(zip(text_indices, batched, strict=True))
+
     chunks: list[dict] = []
 
-    for page in pages:
+    for idx, page in enumerate(pages):
         source_type = getattr(page, "source_type", "text")
         image_url = getattr(page, "image_url", "")
         original_payload = getattr(page, "original_payload", None)
@@ -31,6 +59,8 @@ def chunk_pages(pages: list[Page]) -> list[dict]:
 
         if source_type != "text":
             page_chunks = [page.text]
+        elif backend == "rust":
+            page_chunks = rust_batch_results[idx]
         else:
             page_chunks = _token_budget_chunks(
                 page.text, budget=budget, overlap=overlap
