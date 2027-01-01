@@ -13,38 +13,55 @@ Your study materials are chunked, embedded, and indexed in **LanceDB** with hybr
 
 ## Features
 
-| Study Tools | Knowledge & Analytics | Platform |
-|---|---|---|
-| SM-2 spaced repetition flashcards | Hybrid BM25 + vector search with reranking | Background job queue with restart survival |
-| Auto-generated quizzes with scoring | Concept graph with semantic relationships | Per-provider token tracking and budgets |
-| AI-generated Mermaid diagrams | Prerequisite-based learning paths with mastery scoring | Manual and scheduled LanceDB backups |
-| Mindmaps and revision notes | Cross-artifact validation and quality scoring | Plugin system (Excalidraw, PlantUML, cloud providers) |
-| PYQ analysis and timed mock exams | LLM-graded subjective answers | System health and model availability monitoring |
-| In-browser PDF reader with highlights, bookmarks, and sticky notes | Custom prompt management with enhancement coaching | Cross-artifact full-text search |
-| Human-in-the-loop artifact generation workflow | LLM-based artifact recommendations | Cloud provider auto-fallback to local models |
+| Study Tools                                                        | Knowledge & Analytics                                  | Platform                                              |
+| ------------------------------------------------------------------ | ------------------------------------------------------ | ----------------------------------------------------- |
+| SM-2 spaced repetition flashcards                                  | Hybrid BM25 + vector search with reranking             | Background job queue with restart survival            |
+| Auto-generated quizzes with scoring                                | Concept graph with semantic relationships              | Per-provider token tracking and budgets               |
+| AI-generated Mermaid diagrams                                      | Prerequisite-based learning paths with mastery scoring | Manual and scheduled LanceDB backups                  |
+| Mindmaps and revision notes                                        | Cross-artifact validation and quality scoring          | Plugin system (Excalidraw, PlantUML, cloud providers) |
+| PYQ analysis and timed mock exams                                  | LLM-graded subjective answers                          | System health and model availability monitoring       |
+| In-browser PDF reader with highlights, bookmarks, and sticky notes | Custom prompt management with enhancement coaching     | Cross-artifact full-text search                       |
+| Human-in-the-loop artifact generation workflow                     | LLM-based artifact recommendations                     | Cloud provider auto-fallback to local models          |
 
 ## Quick start
 
-**Prerequisites:** [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Ollama](https://ollama.ai).
+### Option 1: Standalone executable (recommended)
 
-```bash
-# One-liner (Linux/macOS)
-curl -fsSL https://github.com/SaptanshuWanjari/Scholar-AI/archive/refs/heads/main.tar.gz | tar xz && cd Scholar-AI-main && uv sync && echo "Ready. Run './start.sh' to launch."
-```
+**Prerequisites:** [Ollama](https://ollama.ai) (for local models).
 
-Or download the latest release from [GitHub Releases](https://github.com/SaptanshuWanjari/Scholar-AI/releases) for your platform, then:
+Download the single-file executable for your platform from [GitHub Releases](https://github.com/SaptanshuWanjari/Scholar-AI/releases) (`ScholarAI-linux-x86_64`, `ScholarAI-darwin-arm64`, or `ScholarAI-windows-amd64.exe`). No Python, Rust, or Node installation is required.
 
 ```bash
 # Linux / macOS
-./setup.sh    # first run: install dependencies
-./start.sh    # launch
+chmod +x ScholarAI-*
+./ScholarAI-*
 
-# Windows (PowerShell)
-.\setup.ps1   # first run
-.\start.ps1   # launch
+# Windows — double-click ScholarAI-windows-amd64.exe (or run in PowerShell)
+.\ScholarAI-windows-amd64.exe
 ```
 
-Pull the recommended local models:
+ScholarAI starts the local server and opens `http://127.0.0.1:8000` in your browser automatically. Data is stored in `data/` next to the executable.
+
+### Option 2: Install from source
+
+**Prerequisites:** [uv](https://docs.astral.sh/uv/getting-started/installation/), [Rust (stable)](https://rustup.rs/), [Node.js 20+](https://nodejs.org/), and [Ollama](https://ollama.ai).
+
+```bash
+git clone https://github.com/SaptanshuWanjari/Scholar-AI.git
+cd Scholar-AI
+
+# Python deps + release Rust extension
+uv sync --group dev
+uv run maturin develop --release -m rust/crates/scholar-python/Cargo.toml
+
+# Build frontend
+cd frontend && npm ci && npm run build && cd ..
+
+# Launch
+uv run scholar serve
+```
+
+### Pull local models
 
 ```bash
 ollama pull qwen3:8b
@@ -71,31 +88,49 @@ ScholarAI collects **no telemetry, no analytics, and no user data**. Everything 
 
 ## Tech stack
 
-| Backend | Frontend |
-|---|---|
+| Backend                     | Frontend                   |
+| --------------------------- | -------------------------- |
 | Python 3.12, FastAPI, Typer | React 19, Vite, TypeScript |
-| LangGraph, LangChain | Tailwind CSS, shadcn/ui |
-| LanceDB (vector + BM25) | Zustand, React Router |
-| SQLite, SQLAlchemy | Mermaid, Excalidraw |
-| Ollama (local LLM) | |
+| Rust (PyO3 + maturin)       | Tailwind CSS, shadcn/ui    |
+| LangGraph, LangChain        | Zustand, React Router      |
+| LanceDB (vector + BM25)     | Mermaid, Excalidraw        |
+| SQLite, SQLAlchemy          |                            |
+| Ollama (local LLM)          |                            |
 
 ## Development
 
 ```bash
-# Start Ollama
+# Start Ollama and pull models
 ollama serve
-
-# Pull models
 ollama pull qwen3:8b
 ollama pull gemma4:12b
 ollama pull qwen3-embedding:8b
 
-# Backend
-uv sync
+# Backend + Rust extension
+uv sync --group dev
+uv run maturin develop --release -m rust/crates/scholar-python/Cargo.toml
 uv run scholar serve       # API at http://localhost:8000
 
-# Frontend
+# Frontend dev server
 cd frontend
-npm install
+npm ci
 npm run dev                # http://localhost:5173
+```
+
+### Tests and checks
+
+```bash
+# Rust
+cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+uv run cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+uv run cargo test --manifest-path rust/Cargo.toml --workspace
+
+# Python
+uv run pytest -q
+
+# Frontend unit & E2E (with backend + frontend running)
+cd frontend
+npm test
+npx playwright install chromium
+npm run test:e2e
 ```

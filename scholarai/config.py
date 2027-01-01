@@ -7,6 +7,7 @@ top) and validates it into typed pydantic models. The rest of the app imports
 
 from __future__ import annotations
 
+import sys
 import tomllib
 from functools import lru_cache
 from pathlib import Path
@@ -14,9 +15,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-# Project root = parent of the scholarai package directory.
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-CONFIG_DIR = PROJECT_ROOT / "config"
+if getattr(sys, "frozen", False):
+    PROJECT_ROOT = Path(sys.executable).resolve().parent
+    _bundle_root = Path(getattr(sys, "_MEIPASS", PROJECT_ROOT))
+    CONFIG_DIR = PROJECT_ROOT / "config" if (PROJECT_ROOT / "config").exists() else _bundle_root / "config"
+else:
+    PROJECT_ROOT = Path(__file__).resolve().parent.parent
+    CONFIG_DIR = PROJECT_ROOT / "config"
 
 
 class OllamaConfig(BaseModel):

@@ -229,7 +229,12 @@ def create_app() -> FastAPI:
     async def api_not_found(path: str):
         raise HTTPException(status_code=404, detail=f"Not found: /api/{path}")
 
-    frontend_dist = Path(__file__).parent.parent.parent / "frontend" / "dist"
+    import sys
+
+    if getattr(sys, "frozen", False):
+        frontend_dist = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "frontend" / "dist"
+    else:
+        frontend_dist = Path(__file__).parent.parent.parent / "frontend" / "dist"
     if frontend_dist.exists():
         @app.middleware("http")
         async def _no_cache_html(request: Request, call_next):
