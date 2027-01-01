@@ -166,7 +166,7 @@ export function Dashboard() {
 
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Left column (Primary Focus) */}
-        <div className="space-y-6 lg:col-span-2">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
 
           {/* Active Learning Path */}
           {!pathsLoaded ? null : activePathDetails ? (
@@ -202,7 +202,7 @@ export function Dashboard() {
           )}
 
           {/* Recent documents */}
-          <div data-tour="dashboard-recent">
+          <div data-tour="dashboard-recent" className="min-w-0 overflow-hidden">
             <div className="mb-3 flex items-baseline justify-between">
               <h2 className="font-caveat text-[28px] font-bold text-ink">
                 Recent documents
@@ -233,24 +233,24 @@ export function Dashboard() {
               <tbody>
                 {documents.slice(0, 4).map((d, i) => (
                   <TableRow key={d.id}>
-                    <TableCell>
-                      <div className="flex items-center gap-3">
+                    <TableCell className="max-w-[220px] sm:max-w-[300px]">
+                      <div className="flex min-w-0 items-center gap-3">
                         <FileText
                           size={22}
                           strokeWidth={1.6}
                           className={`shrink-0 ${DOC_ICON_TONES[i % DOC_ICON_TONES.length]}`}
                         />
-                        <span className="truncate font-kalam text-[15px] font-bold text-ink">
+                        <span className="min-w-0 truncate font-kalam text-[15px] font-bold text-ink" title={d.title}>
                           {d.title}
                         </span>
                       </div>
                     </TableCell>
-                    <TableCell muted>
+                    <TableCell muted className="whitespace-nowrap">
                       <span className="font-kalam text-[14px]">
                         {d.course} · {d.pages}p
                       </span>
                     </TableCell>
-                    <TableCell align="right" muted>
+                    <TableCell align="right" muted className="whitespace-nowrap">
                       <span className="font-architect text-[13px]">{d.addedAt}</span>
                     </TableCell>
                     <TableCell align="right">

@@ -19,6 +19,7 @@ Existing stack:
 
 ## Mandatory Rules
 
+0. Never write code comments
 1. Never perform a full backend rewrite.
 2. Never delete existing Python implementations without approval.
 3. Never change API contracts without approval.

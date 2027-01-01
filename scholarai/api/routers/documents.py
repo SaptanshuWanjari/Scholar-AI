@@ -329,6 +329,12 @@ def update_document_endpoint(document_id: int, patch: DocumentPatch) -> Document
         if not doc:
             raise HTTPException(status_code=404, detail="Document not found")
         
+        if patch.title is not None:
+            new_title = patch.title.strip()
+            if not new_title:
+                raise HTTPException(status_code=400, detail="title cannot be empty")
+            doc.title = new_title[:512]
+
         if patch.course is not None:
             course_name = patch.course.strip()
             from scholarai.storage.vectors import update_document_course

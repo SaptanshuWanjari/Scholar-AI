@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { toast } from "@/app/lib/toast";
 import { useNotificationStore } from "./useNotificationStore";
+import { emitDataChanged } from "@/app/lib/dataEvents";
 
 export interface UploadQueueItem {
   id: string;
@@ -80,6 +81,7 @@ export const useUploadStore = create<UploadStoreState>((set) => ({
         title: `${completed} document${completed > 1 ? "s" : ""} indexed`,
         status: "success",
       });
+      emitDataChanged("documents", "courses", "syllabus", "knowledge");
     }
     if (onBatchComplete) {
       onBatchComplete({ completed, failed });

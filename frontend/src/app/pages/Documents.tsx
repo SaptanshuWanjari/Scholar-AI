@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useDataRefresh, emitDataChanged } from "@/app/lib/dataEvents";
 import {
   FileText,
   FileType,
@@ -8,6 +9,9 @@ import {
   Loader2,
   XCircle,
   Trash2,
+  Pencil,
+  Check,
+  X,
 } from "lucide-react";
 import { toast } from "@/app/lib/toast";
 import { Page } from "../components/Page";
@@ -53,6 +57,8 @@ export function Documents() {
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
   const [loading, setLoading] = useState(true);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
 
   const refresh = () => {
     api
@@ -72,6 +78,8 @@ export function Documents() {
     api.listCourses().then(setCourses).catch(() => {}).finally(maybeDone);
   }, []);
 
+  useDataRefresh(["documents", "courses"], refresh);
+
   const filtered = documents.filter(
     (d) =>
       d.title.toLowerCase().includes(query.toLowerCase()) &&
@@ -84,10 +92,29 @@ export function Documents() {
     try {
       await api.deleteDocument(id);
       setDocuments((docs) => docs.filter((d) => d.id !== id));
+      emitDataChanged("documents", "courses", "knowledge");
       toast.success("Deleted", { description: title });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Delete failed";
       toast.error("Delete failed", { description: msg });
+    }
+  };
+
+  const onRenameCommit = async (id: string) => {
+    const trimmed = renameValue.trim();
+    if (!trimmed) {
+      setRenamingId(null);
+      return;
+    }
+    try {
+      const updated = await api.renameDocument(id, trimmed);
+      setDocuments((docs) => docs.map((doc) => (doc.id === id ? updated : doc)));
+      emitDataChanged("documents", "courses", "reading");
+      toast.success("Document renamed");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Rename failed");
+    } finally {
+      setRenamingId(null);
     }
   };
 
@@ -226,10 +253,31 @@ export function Documents() {
                         <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-black/[0.04] text-ink-muted">
                           <Icon className="size-4" />
                         </div>
-                        <div className="min-w-0">
-                          <div className="truncate font-kalam text-[15px] font-bold text-ink">
-                            {d.title}
-                          </div>
+                        <div className="min-w-0 flex-1">
+                          {renamingId === d.id ? (
+                            <div className="flex items-center gap-1.5">
+                              <PaperInput
+                                value={renameValue}
+                                onChange={(e) => setRenameValue(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") void onRenameCommit(d.id);
+                                  if (e.key === "Escape") setRenamingId(null);
+                                }}
+                                autoFocus
+                                className="h-8 py-1 px-2 text-sm"
+                              />
+                              <IconButton label="Save title" onClick={() => void onRenameCommit(d.id)}>
+                                <Check className="size-3.5" />
+                              </IconButton>
+                              <IconButton label="Cancel rename" onClick={() => setRenamingId(null)}>
+                                <X className="size-3.5" />
+                              </IconButton>
+                            </div>
+                          ) : (
+                            <div className="truncate font-kalam text-[15px] font-bold text-ink">
+                              {d.title}
+                            </div>
+                          )}
                           <div className="font-architect text-xs uppercase text-ink-muted">
                             {d.type}
                           </div>
@@ -270,13 +318,24 @@ export function Documents() {
                       </PaperBadge>
                     </TableCell>
                     <TableCell>
-                      <IconButton
-                        label={`Delete ${d.title}`}
-                        onClick={() => void onDelete(d.id, d.title)}
+                      <div className="flex items-center gap-1">
+                        <IconButton
+                          label={`Rename ${d.title}`}
+                          onClick={() => {
+                            setRenamingId(d.id);
+                            setRenameValue(d.title);
+                          }}
+                        >
+                          <Pencil className="size-3.5" />
+                        </IconButton>
+                        <IconButton
+                          label={`Delete ${d.title}`}
+                          onClick={() => void onDelete(d.id, d.title)}
                           className='bg-red-500/50 hover:bg-red-400 text-black rounded-lg hover:text-white'
-                      >
-                        <Trash2 className="size-4" />
-                      </IconButton>
+                        >
+                          <Trash2 className="size-4" />
+                        </IconButton>
+                      </div>
                     </TableCell>
                   </TableRow>
                 );

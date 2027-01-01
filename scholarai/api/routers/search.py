@@ -38,18 +38,33 @@ def global_search(
     if type == "diagrams": type = "diagram"
 
     from scholarai.storage import get_session
-    from scholarai.storage.models import Whiteboard, Deck, SavedQuiz, Diagram, Concept
+    from scholarai.storage.models import (
+        Concept,
+        CourseOutcome,
+        Deck,
+        Diagram,
+        Document,
+        PYQQuestion,
+        SavedQuiz,
+        SyllabusUnit,
+        Whiteboard,
+    )
     session = get_session()
 
     try:
         if type in ("all", "document"):
-            emb = scholarai.llm.get_embeddings()
-            vector = emb.embed_query(query)
             c = course if course != "all" else None
-            # vectors.search supports course filter
-            for s in serialize_chunks(search(vector, top_k=max(1, min(limit, 20)), course=c)):
-                # If topic filtering is needed for documents, we might have to skip if it doesn't match, 
-                # but chunks don't have topic natively in lancedb yet, so we ignore topic for now
+            chunk_hits = []
+            try:
+                emb = scholarai.llm.get_embeddings()
+                vector = emb.embed_query(query)
+                chunk_hits = hybrid_search(
+                    query, vector, top_k=max(1, min(limit, 20)), course=c
+                )
+            except Exception:
+                chunk_hits = []
+
+            for s in serialize_chunks(chunk_hits):
                 results.append(
                     SearchResultOut(
                         id=s["id"],
@@ -57,6 +72,77 @@ def global_search(
                         title=s["title"],
                         snippet=s["snippet"],
                         course=s["course"],
+                    )
+                )
+
+            # Fallback/supplement: SQLite Document title/summary match
+            if not chunk_hits:
+                q_doc = session.query(Document).filter(
+                    Document.is_deleted == False,
+                    Document.title.ilike(f"%{query}%") | Document.summary.ilike(f"%{query}%"),
+                )
+                for d in q_doc.limit(limit).all():
+                    d_course = d.course.name if d.course else ""
+                    if c and d_course != c:
+                        continue
+                    results.append(
+                        SearchResultOut(
+                            id=str(d.id),
+                            group="Documents",
+                            title=d.title,
+                            snippet=(d.summary or d.file_type.upper())[:160],
+                            course=d_course,
+                        )
+                    )
+
+        if type in ("all", "syllabus", "document"):
+            q_unit = session.query(SyllabusUnit).filter(
+                SyllabusUnit.title.ilike(f"%{query}%") | SyllabusUnit.summary.ilike(f"%{query}%")
+            )
+            if course != "all":
+                q_unit = q_unit.filter(SyllabusUnit.course.ilike(course))
+            for u in q_unit.limit(limit).all():
+                results.append(
+                    SearchResultOut(
+                        id=f"unit-{u.id}",
+                        group="Syllabus",
+                        title=f"Unit {u.unit_number}: {u.title}",
+                        snippet=(u.summary or "")[:160],
+                        course=u.course,
+                    )
+                )
+
+            q_co = session.query(CourseOutcome).filter(
+                CourseOutcome.code.ilike(f"%{query}%") | CourseOutcome.description.ilike(f"%{query}%")
+            )
+            if course != "all":
+                q_co = q_co.filter(CourseOutcome.course.ilike(course))
+            for co in q_co.limit(limit).all():
+                results.append(
+                    SearchResultOut(
+                        id=f"co-{co.id}",
+                        group="Outcomes",
+                        title=co.code,
+                        snippet=co.description[:160],
+                        course=co.course,
+                    )
+                )
+
+        if type in ("all", "pyq"):
+            q_pyq = session.query(PYQQuestion).filter(
+                PYQQuestion.is_deleted == False,
+                PYQQuestion.text.ilike(f"%{query}%") | PYQQuestion.topic.ilike(f"%{query}%"),
+            )
+            if course != "all":
+                q_pyq = q_pyq.filter(PYQQuestion.course.ilike(course))
+            for pq in q_pyq.limit(limit).all():
+                results.append(
+                    SearchResultOut(
+                        id=f"pyq-{pq.id}",
+                        group="PYQs",
+                        title=pq.topic,
+                        snippet=pq.text[:160],
+                        course=pq.course,
                     )
                 )
 

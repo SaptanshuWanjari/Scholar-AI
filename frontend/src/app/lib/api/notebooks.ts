@@ -129,4 +129,8 @@ export const notebooksApi = {
     const p = new URLSearchParams({ text, level });
     return request<{ level: string; text: string }>(`/api/reading/${documentId}/lens?${p.toString()}`);
   },
+  searchReading(documentId: string, q: string): Promise<{ page: number; snippet: string }[]> {
+    const p = new URLSearchParams({ q });
+    return request<{ page: number; snippet: string }[]>(`/api/reading/${documentId}/search?${p.toString()}`);
+  },
 };

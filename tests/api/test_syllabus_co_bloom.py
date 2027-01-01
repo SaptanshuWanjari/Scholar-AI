@@ -164,3 +164,37 @@ def test_paper_audit_langgraph_and_pyq_analysis(client):
     assert any(u["unitNumber"] == 2 and u["questions"] == 2 for u in analysis["unitCoverage"])
     assert len(analysis["repeatClusters"]) == 1
     assert analysis["repeatClusters"][0]["count"] == 2
+
+
+def test_global_search_and_reading_search(client, tmp_path):
+    from scholarai.storage.models import Document
+
+    sample_file = tmp_path / "color_notes.md"
+    sample_file.write_text("# Chapter 8\nCOLOR IMAGE PROCESSING and RGB color model.\n", encoding="utf-8")
+
+    session = get_session()
+    try:
+        doc = Document(
+            path=str(sample_file),
+            title="Color Image Processing",
+            file_type="md",
+            content_hash="abc123",
+            summary="RGB and CMY color models",
+        )
+        session.add(doc)
+        session.commit()
+        doc_id = doc.id
+    finally:
+        session.close()
+
+    # Global search works even if embeddings fail (falls back to SQLite + hybrid)
+    with patch("scholarai.llm.get_embeddings", side_effect=RuntimeError("offline")):
+        s_res = client.get("/api/search?q=Color")
+    assert s_res.status_code == 200
+    assert any(r["title"] == "Color Image Processing" for r in s_res.json())
+
+    # Reading in-document search finds matches directly from the file
+    r_res = client.get(f"/api/reading/{doc_id}/search?q=color")
+    assert r_res.status_code == 200
+    assert len(r_res.json()) >= 1
+    assert r_res.json()[0]["page"] == 1

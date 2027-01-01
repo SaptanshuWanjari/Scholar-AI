@@ -42,6 +42,9 @@ export const documentsApi = {
   updateDocument(id: string, course: string): Promise<DocumentItem> {
     return request<DocumentItem>(`/api/documents/${id}`, { ...json({ course }), method: "PATCH" });
   },
+  renameDocument(id: string, title: string): Promise<DocumentItem> {
+    return request<DocumentItem>(`/api/documents/${id}`, { ...json({ title }), method: "PATCH" });
+  },
   deleteDocument(id: string): Promise<void> {
     return request<void>(`/api/documents/${id}`, { method: "DELETE" });
   },

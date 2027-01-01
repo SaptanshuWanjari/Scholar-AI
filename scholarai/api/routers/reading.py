@@ -7,6 +7,8 @@ Sections are reconstructed from the chunks already indexed in LanceDB
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from fastapi import APIRouter, HTTPException
@@ -121,6 +123,82 @@ def get_reading(document_id: int) -> ReadingDocOut:
         )
     finally:
         session.close()
+
+
+@router.get("/{document_id}/search")
+def search_reading_document(document_id: int, q: str = "", limit: int = 30) -> list[dict]:
+    """Search inside a specific document across LanceDB chunks and the raw PDF/text file."""
+    query = q.strip()
+    if not query:
+        return []
+    q_lower = query.lower()
+
+    session = get_session()
+    try:
+        doc = session.get(Document, document_id)
+        if not doc:
+            raise HTTPException(status_code=404, detail="Document not found")
+        doc_path = Path(doc.path) if doc.path else None
+    finally:
+        session.close()
+
+    matches: list[dict] = []
+    seen_keys: set[tuple[int, str]] = set()
+
+    def _add_match(page_num: int, text: str) -> None:
+        idx = text.lower().find(q_lower)
+        if idx == -1:
+            return
+        start = max(0, idx - 35)
+        end = min(len(text), idx + len(query) + 55)
+        snippet = ("…" if start > 0 else "") + text[start:end].strip() + ("…" if end < len(text) else "")
+        key = (page_num, snippet[:60])
+        if key not in seen_keys:
+            seen_keys.add(key)
+            matches.append({"page": page_num, "snippet": snippet})
+
+    # 1. Search raw PDF / text file on disk so every page is covered even if chunks are sparse.
+    if doc_path and doc_path.exists():
+        if doc_path.suffix.lower() == ".pdf":
+            try:
+                import fitz
+                pdf = fitz.open(str(doc_path))
+                try:
+                    for page_idx, page in enumerate(pdf, start=1):
+                        txt = page.get_text("text") or ""
+                        if q_lower in txt.lower():
+                            for line in txt.splitlines():
+                                if q_lower in line.lower():
+                                    _add_match(page_idx, line)
+                                    if len(matches) >= limit:
+                                        return matches
+                            if not any(m["page"] == page_idx for m in matches):
+                                _add_match(page_idx, txt)
+                finally:
+                    pdf.close()
+            except Exception:
+                pass
+        else:
+            try:
+                txt = doc_path.read_text(encoding="utf-8", errors="ignore")
+                for line in txt.splitlines():
+                    if q_lower in line.lower():
+                        _add_match(1, line)
+                        if len(matches) >= limit:
+                            return matches
+            except Exception:
+                pass
+
+    # 2. Supplement with LanceDB chunks (e.g. OCR'd pages).
+    for ch in get_document_chunks(document_id):
+        txt = ch.get("text") or ""
+        if q_lower in txt.lower():
+            page_num = int(ch.get("page") or 1)
+            _add_match(page_num, txt)
+            if len(matches) >= limit:
+                break
+
+    return matches
 
 
 @router.post("/{document_id}/highlights", response_model=ReadingDocOut)

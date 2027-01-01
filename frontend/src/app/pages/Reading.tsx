@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   PanelLeftClose, PanelLeftOpen,
   PanelRightClose, PanelRightOpen,
@@ -25,6 +25,7 @@ import type { DocumentItem } from "../lib/types";
 import PDFViewer, { type HighlightItem, type HighlightRect, type PDFViewerRef } from "../components/PDFViewer";
 import { ReadingWorkspace, type SubMode } from "../components/reading/ReadingWorkspace";
 import { usePluginStore } from "../plugins/usePluginStore";
+import { emitDataChanged, useDataRefresh } from "@/app/lib/dataEvents";
 import { useReadingNotesStore } from "../stores/useReadingNotesStore";
 import type { NoteRect } from "../lib/types";
 import { snapshotRegion, buildSnapshotScene, unionRects } from "../lib/pdf-snapshot";
@@ -191,14 +192,24 @@ export function Reading() {
   const onHighlight = async (text: string) => {
     if (!docId) return;
     const { page, rects } = pendingHighlightRef.current;
-    try { const updated = await api.addHighlight(docId, text, page, rects); setDoc(updated); toast.success("Highlight saved"); }
-    catch (e) { toast.error(e instanceof Error ? e.message : "Failed to add highlight"); }
+    const targetPage = page || currentPage || 1;
+    try {
+      const updated = await api.addHighlight(docId, text, targetPage, rects);
+      setDoc(updated);
+      emitDataChanged("reading");
+      toast.success("Highlight saved");
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Failed to add highlight"); }
   };
   const onBookmark = async (text: string) => {
     if (!docId) return;
     const { page, rects } = pendingHighlightRef.current;
-    try { const updated = await api.addBookmark(docId, `Page ${page}`, text, rects); setDoc(updated); toast.success("Bookmark saved"); }
-    catch (e) { toast.error(e instanceof Error ? e.message : "Failed to add bookmark"); }
+    const targetPage = page || currentPage || 1;
+    try {
+      const updated = await api.addBookmark(docId, `Page ${targetPage}`, text, rects);
+      setDoc(updated);
+      emitDataChanged("reading");
+      toast.success("Bookmark saved");
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Failed to add bookmark"); }
   };
   const onWhiteboard = async (text: string) => {
     const courseName = documents.find((d) => d.id === docId)?.course ?? null;
@@ -263,8 +274,65 @@ export function Reading() {
 
   const allHighlights = (doc?.highlights ?? []) as HighlightItem[];
   const allBookmarks = doc?.bookmarks ?? [];
-  const highlights = allHighlights.filter(h => h.text.toLowerCase().includes(searchQuery.toLowerCase()));
-  const bookmarks = allBookmarks.filter(b => b.section.toLowerCase().includes(searchQuery.toLowerCase()) || b.note.toLowerCase().includes(searchQuery.toLowerCase()));
+  const qLower = searchQuery.trim().toLowerCase();
+  const highlights = allHighlights;
+  const bookmarks = allBookmarks;
+  const [backendMatches, setBackendMatches] = useState<{ key: string; page: number; snippet: string }[]>([]);
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!docId || !q) {
+      setBackendMatches([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      api
+        .searchReading(docId, q)
+        .then((rows) => {
+          if (!cancelled) {
+            setBackendMatches(
+              rows.map((r, i) => ({ key: `be-${r.page}-${i}`, page: r.page, snippet: r.snippet })),
+            );
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setBackendMatches([]);
+        });
+    }, 150);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [docId, searchQuery]);
+
+  const searchMatches = useMemo(() => {
+    if (!qLower) return [];
+    if (backendMatches.length > 0) return backendMatches;
+    if (!doc?.sections) return [];
+    const out: { key: string; page: number; snippet: string }[] = [];
+    for (const sec of doc.sections) {
+      for (let i = 0; i < (sec.paragraphs?.length ?? 0); i++) {
+        const p = sec.paragraphs[i];
+        const idx = p.text.toLowerCase().indexOf(qLower);
+        if (idx !== -1) {
+          const start = Math.max(0, idx - 30);
+          const end = Math.min(p.text.length, idx + qLower.length + 50);
+          const snippet =
+            (start > 0 ? "…" : "") +
+            p.text.slice(start, end).trim() +
+            (end < p.text.length ? "…" : "");
+          out.push({
+            key: `${sec.id}-${i}`,
+            page: p.page || 1,
+            snippet,
+          });
+          if (out.length >= 25) return out;
+        }
+      }
+    }
+    return out;
+  }, [backendMatches, doc, qLower]);
   const pages = doc?.pages ?? 0;
   const progress = pages > 0 ? Math.round((currentPage / pages) * 100) : 0;
 
@@ -385,7 +453,7 @@ export function Reading() {
                 <SectionLabel>Content</SectionLabel>
               </div>
 
-              <ScrollArea className="flex-1">
+              <ScrollArea className="min-h-0 flex-1">
                 <div className="p-3 border-b border-[#c8c0b0]/50">
                   <div className="mb-2 flex items-center gap-1.5">
                     <FileText size={13} className="text-ink-muted" />
@@ -414,6 +482,36 @@ export function Reading() {
                     onChange={(e) => setSearchQuery(e.target.value)}
                     shortcut={null}
                   />
+                  {qLower && (
+                    <div className="mt-2.5 space-y-1">
+                      <div className="font-architect text-[10px] uppercase tracking-wider text-ink-muted/70">
+                        Results ({searchMatches.length})
+                      </div>
+                      {searchMatches.length === 0 ? (
+                        <p className="text-xs text-ink-muted/60 font-kalam">
+                          No matches in document text.
+                        </p>
+                      ) : (
+                        <div className="max-h-48 overflow-y-auto space-y-1 pr-1">
+                          {searchMatches.map((m) => (
+                            <button
+                              key={m.key}
+                              type="button"
+                              onClick={() => pdfRef.current?.scrollToPage(m.page, m.snippet)}
+                              className="w-full text-left rounded px-2 py-1.5 hover:bg-black/[0.04] transition-colors"
+                            >
+                              <div className="font-kalam text-xs text-ink/85 leading-snug line-clamp-2">
+                                {m.snippet}
+                              </div>
+                              <div className="font-architect text-[10px] text-ink-muted mt-0.5">
+                                Page {m.page}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <div className="mt-2 text-sm text-ink-muted">
                     Page <span className="font-medium text-ink">{doc ? currentPage : "—"}</span> of <span className="font-medium text-ink">{pages || "—"}</span>
                   </div>
@@ -688,7 +786,7 @@ export function Reading() {
                 ) : <div className="size-8" />}
               </div>
 
-              <ScrollArea className="flex-1">
+              <ScrollArea className="min-h-0 flex-1">
                 <div data-tour="reading-lens" className="p-2 border-b border-[#c8c0b0]/50">
                   <div className="mb-3 flex items-center gap-1.5">
                     <GraduationCap size={14} className="text-ink-muted" />
@@ -709,7 +807,7 @@ export function Reading() {
                       <motion.div key="ctx" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
                         <div>
                           <SectionLabel className="!text-[11px] mb-2 block">Selected Text</SectionLabel>
-                          <div className="font-kalam text-sm text-ink/90 leading-relaxed px-3 py-2 rounded" style={{ backgroundColor: "rgba(246,226,122,0.15)", borderLeft: "3px solid #f6e27a" }}>
+                          <div className="font-kalam text-sm text-ink/90 leading-relaxed px-3 py-2 rounded" style={{ backgroundColor: "rgba(246,226,122,0.15)", border: "1px solid rgba(246,226,122,0.5)" }}>
                             &ldquo;{selected}&rdquo;
                           </div>
                           <div className="mt-1.5 font-kalam text-xs text-ink-muted">Page {pendingHighlightRef.current.page}</div>

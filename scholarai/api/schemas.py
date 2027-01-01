@@ -148,6 +148,7 @@ class DocumentUploadOut(DocumentOut):
 
 class DocumentPatch(BaseModel):
     course: str | None = None
+    title: str | None = None
 
 
 # ---------------------------------------------------------------------------

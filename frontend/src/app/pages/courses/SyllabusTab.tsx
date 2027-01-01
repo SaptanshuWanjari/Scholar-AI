@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { emitDataChanged, useDataRefresh } from "@/app/lib/dataEvents";
 import { ChevronDown, ChevronRight, Plus, Save, Trash2, Loader2, BookOpen, Target } from "lucide-react";
 import { toast } from "@/app/lib/toast";
 import { PaperCard, PaperPanel } from "@/paper-ui/core";
@@ -70,6 +71,10 @@ export function SyllabusTab({ courseName }: SyllabusTabProps) {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useDataRefresh(["syllabus", "documents"], () => {
+    void loadData();
+  });
 
   const handleUploadSyllabus = async (file: File) => {
     const res = await api.uploadCourseSyllabus(courseName, file);

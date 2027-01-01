@@ -44,7 +44,7 @@ interface PDFViewerProps {
 }
 
 export interface PDFViewerRef {
-  scrollToPage: (page: number) => void;
+  scrollToPage: (page: number, highlightQuery?: string) => void;
   scrollToRegion: (page: number, bbox: NoteRect) => void;
 }
 
@@ -71,11 +71,96 @@ const PDFViewer = forwardRef<PDFViewerRef, PDFViewerProps>(({
   const observerRef = useRef<IntersectionObserver | null>(null);
   const pageWrapperRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
+  const flashQueryOnPage = useCallback((el: HTMLElement, query: string) => {
+    const clean = query.replace(/^…|…$/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+    if (!clean) return;
+    let attempts = 0;
+    const tryFlash = () => {
+      const spans = Array.from(
+        el.querySelectorAll<HTMLElement>(".react-pdf__Page__textContent span"),
+      );
+      if (spans.length === 0) {
+        attempts++;
+        if (attempts < 12) setTimeout(tryFlash, 80);
+        return;
+      }
+
+      // Score each span (and adjacent pair) against the specific selected snippet.
+      const qWords = clean.split(/\s+/).filter((w) => w.length >= 2);
+      let bestIdx = -1;
+      let bestScore = 0;
+      for (let i = 0; i < spans.length; i++) {
+        const cur = (spans[i].textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
+        if (!cur) continue;
+        if (cur.includes(clean) || (cur.length >= 8 && clean.includes(cur))) {
+          bestIdx = i;
+          bestScore = 1000 + cur.length;
+          break;
+        }
+        const hits = qWords.filter((w) => cur.includes(w)).length;
+        if (hits > bestScore) {
+          bestScore = hits;
+          bestIdx = i;
+        }
+      }
+
+      if (bestIdx === -1 || bestScore === 0) {
+        attempts++;
+        if (attempts < 12) setTimeout(tryFlash, 80);
+        return;
+      }
+
+      const target = spans[bestIdx];
+      let parent = target.parentElement;
+      while (parent && parent.scrollHeight <= parent.clientHeight) {
+        parent = parent.parentElement;
+      }
+      if (parent) {
+        const pRect = parent.getBoundingClientRect();
+        const tRect = target.getBoundingClientRect();
+        const top = parent.scrollTop + (tRect.top - pRect.top) - pRect.height * 0.35;
+        parent.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+      }
+
+      target.style.backgroundColor = "rgba(246, 226, 122, 0.85)";
+      target.style.boxShadow = "0 0 0 4px rgba(246, 226, 122, 0.45)";
+      target.style.borderRadius = "3px";
+      target.style.transition = "background-color 0.6s ease, box-shadow 0.6s ease";
+      setTimeout(() => {
+        target.style.backgroundColor = "transparent";
+        target.style.boxShadow = "none";
+      }, 1800);
+    };
+    setTimeout(tryFlash, 80);
+  }, []);
+
   useImperativeHandle(ref, () => ({
-    scrollToPage: (page: number) => {
+    scrollToPage: (page: number, highlightQuery?: string) => {
+      setVisiblePages((prev) => {
+        const next = new Set(prev);
+        next.add(page);
+        if (page > 1) next.add(page - 1);
+        next.add(page + 1);
+        return next;
+      });
       const el = pageWrapperRefs.current.get(page);
-      if (el) {
+      if (!el) return;
+
+      let parent = el.parentElement;
+      while (parent && parent.scrollHeight <= parent.clientHeight) {
+        parent = parent.parentElement;
+      }
+      if (parent) {
+        const parentRect = parent.getBoundingClientRect();
+        const elRect = el.getBoundingClientRect();
+        const top = parent.scrollTop + (elRect.top - parentRect.top) - 12;
+        parent.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+      } else {
         el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+
+      if (highlightQuery) {
+        flashQueryOnPage(el, highlightQuery);
       }
     },
     scrollToRegion: (page: number, bbox: NoteRect) => {
