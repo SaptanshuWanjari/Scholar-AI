@@ -22,11 +22,14 @@ export const documentsApi = {
     const qs = p.toString();
     return request<DocumentItem[]>(`/api/documents${qs ? `?${qs}` : ""}`);
   },
-  uploadDocument(file: File, course?: string): Promise<DocumentItem> {
+  uploadDocument(file: File, course?: string, idempotencyKey?: string): Promise<DocumentItem> {
     const fd = new FormData();
     fd.append("file", file);
     if (course) fd.append("course", course);
-    return request<DocumentItem>("/api/documents/upload", { method: "POST", body: fd });
+    const headers: Record<string, string> | undefined = idempotencyKey
+      ? { "Idempotency-Key": idempotencyKey }
+      : undefined;
+    return request<DocumentItem>("/api/documents/upload", { method: "POST", body: fd, headers });
   },
   updateDocument(id: string, course: string): Promise<DocumentItem> {
     return request<DocumentItem>(`/api/documents/${id}`, { ...json({ course }), method: "PATCH" });
@@ -41,8 +44,11 @@ export const documentsApi = {
     if (course && course !== "all") p.set("course", course);
     return request<PaginatedSourcesOut>(`/api/sources/search?${p.toString()}`);
   },
-  reindexAll(): Promise<{ id: string; kind: string; status: string; label: string; error?: string }> {
-    return request("/api/documents/reindex-all", { method: "POST" });
+  reindexAll(idempotencyKey?: string): Promise<{ id: string; kind: string; status: string; label: string; error?: string }> {
+    const headers: Record<string, string> | undefined = idempotencyKey
+      ? { "Idempotency-Key": idempotencyKey }
+      : undefined;
+    return request("/api/documents/reindex-all", { method: "POST", headers });
   },
   search(q: string, type = "all", course = "all", topic = "all"): Promise<SearchResult[]> {
     const p = new URLSearchParams({ q, type, course, topic });

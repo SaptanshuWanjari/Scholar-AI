@@ -43,8 +43,14 @@ async def lifespan(app: FastAPI):
     finally:
         session.close()
     from scholarai.api.worker_pool import start_pool, stop_pool
+    from scholarai.api.routers.documents import register_document_job_handlers
+    from scholarai.api import job_service
     from scholarai.config import get_settings
+    register_document_job_handlers()
     start_pool(get_settings().ingest.max_concurrent)
+    recovered = job_service.recover_interrupted_jobs()
+    if recovered:
+        logger.info("Recovered %d interrupted background job(s) from DB", recovered)
     
     import asyncio
     from scholarai.api.rag_service import warmup_embedding_cache
@@ -59,6 +65,7 @@ async def lifespan(app: FastAPI):
     for task in bg_tasks:
         task.cancel()
     await asyncio.gather(*bg_tasks, return_exceptions=True)
+    job_service.cancel_pending_retries()
     stop_pool()
 
 

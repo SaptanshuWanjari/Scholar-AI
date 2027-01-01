@@ -157,12 +157,28 @@ class DocumentPatch(BaseModel):
 class JobOut(BaseModel):
     id: str
     kind: str
-    status: str  # queued | running | done | failed
+    status: str  # queued | running | done | failed | dead_letter
+    idempotencyKey: str | None = None
+    attempts: int = 0
+    maxAttempts: int = 3
     label: str = ""
     result: dict | None = None
     error: str | None = None
     createdAt: str = ""
     updatedAt: str = ""
+
+
+class DeadLetterJobOut(BaseModel):
+    id: str
+    jobId: str
+    kind: str
+    idempotencyKey: str | None = None
+    label: str = ""
+    payload: dict | None = None
+    error: str | None = None
+    attempts: int = 0
+    replayedJobId: str | None = None
+    failedAt: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -832,6 +848,7 @@ class KGNode(BaseModel):
     importance: float = 0.5
     artifactCounts: dict = {}
     depConceptId: int | None = None
+    nodeType: str = "concept"
 
 
 class KGEdge(BaseModel):
@@ -1139,6 +1156,42 @@ class PyqQuestionOut(BaseModel):
     type: str
     marks: int | None = None
     year: int | None = None
+    unitId: int | None = None
+    declaredCo: str | None = None
+    declaredBloom: str | None = None
+    predictedBloom: str | None = None
+    bloomStatus: str = "unmapped"
+    coStatus: str = "unmapped"
+    syllabusStatus: str = "unmapped"
+
+
+class SyllabusUnitOut(BaseModel):
+    id: int
+    course: str
+    unitNumber: int
+    title: str
+    summary: str = ""
+    topics: list[str] = []
+
+
+class CourseOutcomeIn(BaseModel):
+    code: str
+    description: str
+    targetBloom: str | None = None
+
+
+class CourseOutcomeOut(BaseModel):
+    id: int
+    course: str
+    code: str
+    description: str
+    targetBloom: str | None = None
+
+
+class PaperAuditOut(BaseModel):
+    summary: dict = {}
+    findings: list[dict] = []
+    stageStatuses: list[dict] = []
 
 
 class PyqQuestionPatch(BaseModel):
@@ -1149,6 +1202,42 @@ class PyqQuestionPatch(BaseModel):
     type: str | None = None  # maps to PYQQuestion.qtype
     marks: int | None = None
     year: int | None = None
+    unitId: int | None = None
+    declaredCo: str | None = None
+    declaredBloom: str | None = None
+    predictedBloom: str | None = None
+    bloomStatus: str = "unmapped"
+    coStatus: str = "unmapped"
+    syllabusStatus: str = "unmapped"
+
+
+class SyllabusUnitOut(BaseModel):
+    id: int
+    course: str
+    unitNumber: int
+    title: str
+    summary: str = ""
+    topics: list[str] = []
+
+
+class CourseOutcomeIn(BaseModel):
+    code: str
+    description: str
+    targetBloom: str | None = None
+
+
+class CourseOutcomeOut(BaseModel):
+    id: int
+    course: str
+    code: str
+    description: str
+    targetBloom: str | None = None
+
+
+class PaperAuditOut(BaseModel):
+    summary: dict = {}
+    findings: list[dict] = []
+    stageStatuses: list[dict] = []
 
 
 class PyqAnalysisOut(BaseModel):
@@ -1164,6 +1253,10 @@ class PyqAnalysisOut(BaseModel):
     yearTrends: list[dict] = []
     revisionRisk: list[dict] = []
     readiness: dict = {}
+    bloomDistribution: list[dict] = []
+    coCoverage: list[dict] = []
+    unitCoverage: list[dict] = []
+    repeatClusters: list[dict] = []
 
 
 class PyqDifferenceSuggestion(BaseModel):

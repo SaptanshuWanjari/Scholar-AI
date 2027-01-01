@@ -63,12 +63,28 @@ export interface PromptAnalysis {
 export interface JobItem {
   id: string;
   kind: string;
-  status: "queued" | "running" | "done" | "failed";
+  status: "queued" | "running" | "done" | "failed" | "dead_letter";
+  idempotencyKey?: string | null;
+  attempts?: number;
+  maxAttempts?: number;
   label: string;
   result: Record<string, any> | null;
   error: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface DeadLetterJobItem {
+  id: string;
+  jobId: string;
+  kind: string;
+  idempotencyKey?: string | null;
+  label: string;
+  payload: Record<string, any> | null;
+  error: string | null;
+  attempts: number;
+  replayedJobId: string | null;
+  failedAt: string;
 }
 
 export const systemApi = {
@@ -113,7 +129,7 @@ export const systemApi = {
       const tick = () => {
         request<JobItem>(`/api/jobs/${id}`)
           .then((job) => {
-            if (job.status === "done" || job.status === "failed") {
+            if (job.status === "done" || job.status === "failed" || job.status === "dead_letter") {
               resolve(job);
             } else {
               setTimeout(tick, intervalMs);
@@ -126,6 +142,15 @@ export const systemApi = {
   },
   deleteJob(id: string): Promise<void> {
     return request<void>(`/api/jobs/${id}`, { method: "DELETE" });
+  },
+  listDlqJobs(): Promise<DeadLetterJobItem[]> {
+    return request<DeadLetterJobItem[]>("/api/jobs/dlq");
+  },
+  replayDlqJob(dlqId: string): Promise<JobItem> {
+    return request<JobItem>(`/api/jobs/dlq/${dlqId}/replay`, { method: "POST" });
+  },
+  deleteDlqJob(dlqId: string): Promise<void> {
+    return request<void>(`/api/jobs/dlq/${dlqId}`, { method: "DELETE" });
   },
 
   // ---- Prompt Enhancer ----

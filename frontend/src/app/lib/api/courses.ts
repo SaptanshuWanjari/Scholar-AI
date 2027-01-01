@@ -30,8 +30,11 @@ export const coursesApi = {
     const qs = p.toString();
     return request<ArtifactItem[]>(`/api/courses/${id}/artifacts${qs ? `?${qs}` : ""}`);
   },
-  reindexCourse(id: string): Promise<{ id: string; kind: string; status: string; label: string }> {
-    return request(`/api/courses/${id}/reindex`, { method: "POST" });
+  reindexCourse(id: string, idempotencyKey?: string): Promise<{ id: string; kind: string; status: string; label: string }> {
+    const headers: Record<string, string> | undefined = idempotencyKey
+      ? { "Idempotency-Key": idempotencyKey }
+      : undefined;
+    return request(`/api/courses/${id}/reindex`, { method: "POST", headers });
   },
   generateCoursePackage(id: string): Promise<PackageMeta> {
     return request<PackageMeta>(`/api/courses/${id}/package`, { method: "POST" });

@@ -125,6 +125,13 @@ class FeaturesConfig(BaseModel):
     cloud_providers_enabled: bool = False
 
 
+class JobsConfig(BaseModel):
+    backend: Literal["python", "rust"] = "rust"
+    max_attempts: int = 3
+    base_delay_ms: int = 1000
+    max_delay_ms: int = 30000
+
+
 class Settings(BaseModel):
     ollama: OllamaConfig = Field(default_factory=OllamaConfig)
     models: ModelsConfig = Field(default_factory=ModelsConfig)
@@ -135,6 +142,7 @@ class Settings(BaseModel):
     )
     retrieval: RetrievalConfig = Field(default_factory=RetrievalConfig)
     ingest: IngestConfig = Field(default_factory=IngestConfig)
+    jobs: JobsConfig = Field(default_factory=JobsConfig)
     paths: PathsConfig = Field(default_factory=PathsConfig)
     features: FeaturesConfig = Field(default_factory=FeaturesConfig)
 

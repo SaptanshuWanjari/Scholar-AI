@@ -134,6 +134,7 @@ class Document(Base, TrashMixin):
     path: Mapped[str] = mapped_column(Text, nullable=False)
     title: Mapped[str] = mapped_column(String(512), nullable=False)
     file_type: Mapped[str] = mapped_column(String(16), nullable=False)  # pdf, md, txt
+    doc_type: Mapped[str] = mapped_column(String(32), nullable=False, default="study_material")  # study_material, syllabus, course_outcomes
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     # Display metadata surfaced by the HTTP API / frontend.
@@ -536,8 +537,81 @@ class PYQQuestion(Base, TrashMixin):
     # definition|explanation|comparison|advantages|architecture|case_study|numerical|problem_solving|short_answer|long_answer|other
     qtype: Mapped[str] = mapped_column(String(32), nullable=False, default="other")
     marks: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    unit_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("syllabus_units.id"), nullable=True, index=True
+    )
+    or_group_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    declared_co: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    declared_bloom: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    predicted_bloom: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    bloom_status: Mapped[str] = mapped_column(String(16), nullable=False, default="unmapped")
+    co_status: Mapped[str] = mapped_column(String(16), nullable=False, default="unmapped")
+    syllabus_status: Mapped[str] = mapped_column(String(16), nullable=False, default="unmapped")
+    audit_findings: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
 
     paper: Mapped["QuestionPaper"] = relationship(back_populates="questions")
+
+
+class SyllabusUnit(Base):
+    """A parsed unit/module from a course syllabus document."""
+
+    __tablename__ = "syllabus_units"
+    __table_args__ = (
+        UniqueConstraint("course", "unit_number", name="uq_syllabus_unit_course_num"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    course: Mapped[str] = mapped_column(String(256), nullable=False, index=True)
+    document_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("documents.id"), nullable=True, index=True
+    )
+    unit_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(String(512), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    topics: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class CourseOutcome(Base):
+    """A course outcome (CO1, CO2, ...) for a course."""
+
+    __tablename__ = "course_outcomes"
+    __table_args__ = (
+        UniqueConstraint("course", "code", name="uq_co_course_code"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    course: Mapped[str] = mapped_column(String(256), nullable=False, index=True)
+    document_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("documents.id"), nullable=True, index=True
+    )
+    code: Mapped[str] = mapped_column(String(32), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    target_bloom: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class QuestionCOMapping(Base):
+    """Mapping between a PYQQuestion and a CourseOutcome."""
+
+    __tablename__ = "question_co_mappings"
+    __table_args__ = (
+        UniqueConstraint("question_id", "co_id", "source", name="uq_q_co_source"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    question_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("pyq_questions.id"), nullable=False, index=True
+    )
+    co_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("course_outcomes.id"), nullable=False, index=True
+    )
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default="predicted")
+    confidence: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
 
 
 class TopicStat(Base):
@@ -703,10 +777,18 @@ class BackgroundJob(Base):
     __tablename__ = "background_jobs"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    kind: Mapped[str] = mapped_column(String(32), nullable=False)  # ingest|...
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)  # ingest|reindex|...
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="queued"
-    )  # queued|running|done|failed
+    )  # queued|running|done|failed|dead_letter
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(128), nullable=True, unique=True, index=True
+    )
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    next_run_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     label: Mapped[str] = mapped_column(String(512), nullable=False, default="")
     payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
@@ -716,6 +798,23 @@ class BackgroundJob(Base):
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class DeadLetterJob(Base):
+    __tablename__ = "dead_letter_jobs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    job_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    label: Mapped[str] = mapped_column(String(512), nullable=False, default="")
+    payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    replayed_job_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    failed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
     )
 
 

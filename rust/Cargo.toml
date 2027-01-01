@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/scholar-core",
+    "crates/scholar-jobs",
     "crates/scholar-text",
     "crates/scholar-retrieval",
     "crates/scholar-python",

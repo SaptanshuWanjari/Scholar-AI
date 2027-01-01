@@ -1,15 +1,9 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { Upload, Loader2, CheckCircle2, XCircle, X } from "lucide-react";
 import { motion } from "motion/react";
 import { PaperCard, PaperIconCircle } from "@paper-ui/core";
 import { PaperButton, GhostButton } from "@paper-ui/components/buttons";
-
-interface UploadItem {
-  id: string;
-  file: File;
-  status: "queued" | "uploading" | "processing" | "completed" | "failed";
-  error?: string;
-}
+import { useUploadStore } from "../stores/useUploadStore";
 
 interface UploadZoneProps {
   onUploadFile: (file: File) => Promise<void>;
@@ -40,47 +34,13 @@ export function UploadZone({
   description = "PDF, Markdown or plain text",
   concurrency = 3,
 }: UploadZoneProps) {
-  const [uploads, setUploads] = useState<UploadItem[]>([]);
+  const uploads = useUploadStore((s) => s.uploads);
+  const enqueueStore = useUploadStore((s) => s.enqueue);
+  const clearCompleted = useUploadStore((s) => s.clearCompleted);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const enqueue = async (files: FileList | File[]) => {
-    const items: UploadItem[] = Array.from(files).map((f) => ({
-      id: `up-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      file: f,
-      status: "queued",
-    }));
-    setUploads((prev) => [...prev, ...items]);
-
-    let completed = 0;
-    let failed = 0;
-
-    const processOne = async (item: UploadItem) => {
-      setUploads((prev) => prev.map((u) => (u.id === item.id ? { ...u, status: "uploading" } : u)));
-      try {
-        await onUploadFile(item.file);
-        setUploads((prev) => prev.map((u) => (u.id === item.id ? { ...u, status: "completed" } : u)));
-        completed++;
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : "Upload failed";
-        setUploads((prev) =>
-          prev.map((u) => (u.id === item.id ? { ...u, status: "failed", error: msg } : u)),
-        );
-        failed++;
-      }
-    };
-
-    const running = new Set<Promise<void>>();
-    for (const item of items) {
-      const p = processOne(item).finally(() => running.delete(p));
-      running.add(p);
-      if (running.size >= concurrency) {
-        await Promise.race(running);
-      }
-    }
-    await Promise.allSettled(running);
-
-    if (onBatchComplete) onBatchComplete({ completed, failed });
-  };
+  const enqueue = (files: FileList | File[]) =>
+    enqueueStore(files, onUploadFile, onBatchComplete, concurrency);
 
   const busy = uploads.some(
     (u) => u.status === "queued" || u.status === "uploading" || u.status === "processing",
@@ -147,7 +107,7 @@ export function UploadZone({
                   </span>
                 </div>
                 {!busy && (
-                  <GhostButton size="sm" onClick={() => setUploads([])} className="h-7 gap-1 text-xs">
+                  <GhostButton size="sm" onClick={() => clearCompleted()} className="h-7 gap-1 text-xs">
                     <X className="size-3" />
                     Clear
                   </GhostButton>
@@ -177,7 +137,7 @@ export function UploadZone({
                         } ${m.cls}`}
                       />
                       <span className="min-w-0 flex-1 truncate font-kalam text-[14px] text-ink">
-                        {item.file.name}
+                        {item.fileName}
                       </span>
                       {item.status === "failed" && (
                         <span className="truncate font-kalam text-xs text-danger">{item.error}</span>

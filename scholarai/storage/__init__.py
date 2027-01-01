@@ -89,6 +89,7 @@ _ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("topics", "JSON"),
         ("embedding_model", "VARCHAR(128)"),
         ("embedding_dimension", "INTEGER"),
+        ("doc_type", "VARCHAR(32) NOT NULL DEFAULT 'study_material'"),
         ("is_deleted", "BOOLEAN NOT NULL DEFAULT 0"),
         ("deleted_at", "TEXT"),
         ("archived", "BOOLEAN NOT NULL DEFAULT 0"),
@@ -110,6 +111,15 @@ _ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
     ],
     "pyq_questions": [
         ("subtopics", "JSON"),
+        ("unit_id", "INTEGER"),
+        ("or_group_id", "VARCHAR(64)"),
+        ("declared_co", "VARCHAR(32)"),
+        ("declared_bloom", "VARCHAR(8)"),
+        ("predicted_bloom", "VARCHAR(8)"),
+        ("bloom_status", "VARCHAR(16) NOT NULL DEFAULT 'unmapped'"),
+        ("co_status", "VARCHAR(16) NOT NULL DEFAULT 'unmapped'"),
+        ("syllabus_status", "VARCHAR(16) NOT NULL DEFAULT 'unmapped'"),
+        ("audit_findings", "JSON NOT NULL DEFAULT '[]'"),
         ("is_deleted", "BOOLEAN NOT NULL DEFAULT 0"),
         ("deleted_at", "TEXT"),
         ("archived", "BOOLEAN NOT NULL DEFAULT 0"),
@@ -201,6 +211,12 @@ _ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
     ],
     "provider_configs": [
         ("base_url", "TEXT"),
+    ],
+    "background_jobs": [
+        ("idempotency_key", "VARCHAR(128)"),
+        ("attempts", "INTEGER NOT NULL DEFAULT 0"),
+        ("max_attempts", "INTEGER NOT NULL DEFAULT 3"),
+        ("next_run_at", "DATETIME"),
     ],
 }
 

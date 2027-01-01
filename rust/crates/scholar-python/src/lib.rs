@@ -127,6 +127,124 @@ fn cluster_similar_vectors(
         .map_err(to_py_err)
 }
 
+/// Match concepts against syllabus units or CO descriptions using Rust token/substring matching.
+#[pyfunction]
+#[pyo3(signature = (concepts, targets, min_overlap=0.5))]
+fn match_concepts_to_targets(
+    py: Python<'_>,
+    concepts: Vec<PyBackedStr>,
+    targets: Vec<PyBackedStr>,
+    min_overlap: f64,
+) -> PyResult<Vec<Vec<usize>>> {
+    py.detach(|| {
+        scholar_text::academic::match_concepts_to_targets(&concepts, &targets, min_overlap)
+    })
+    .map_err(to_py_err)
+}
+
+/// Parse syllabus text into `(unit_number, title, body)` tuples in Rust.
+#[pyfunction]
+fn parse_syllabus_units(py: Python<'_>, text: &str) -> PyResult<Vec<(u32, String, String)>> {
+    let units = py.detach(|| scholar_text::academic::parse_syllabus_units(text));
+    Ok(units
+        .into_iter()
+        .map(|u| (u.unit_number, u.title, u.body))
+        .collect())
+}
+
+/// Extract Course Outcomes `(code, description)` tuples in Rust.
+#[pyfunction]
+fn extract_course_outcomes(py: Python<'_>, text: &str) -> PyResult<Vec<(String, String)>> {
+    let cos = py.detach(|| scholar_text::academic::extract_course_outcomes(text));
+    Ok(cos.into_iter().map(|c| (c.code, c.description)).collect())
+}
+
+type QuestionMarkersTuple = (Option<String>, Option<String>, Option<u32>, bool);
+
+/// Extract deterministic `(declared_co, declared_bloom, marks, is_or_alternative)` from question text.
+#[pyfunction]
+fn extract_question_markers(py: Python<'_>, text: &str) -> PyResult<QuestionMarkersTuple> {
+    let m = py.detach(|| scholar_text::academic::extract_question_markers(text));
+    Ok((
+        m.declared_co,
+        m.declared_bloom,
+        m.marks,
+        m.is_or_alternative,
+    ))
+}
+
+/// Cluster repeated or near-identical texts using Rust token Jaccard similarity.
+#[pyfunction]
+#[pyo3(signature = (texts, jaccard_threshold=0.70))]
+fn cluster_repeated_texts(
+    py: Python<'_>,
+    texts: Vec<PyBackedStr>,
+    jaccard_threshold: f64,
+) -> PyResult<Vec<Vec<usize>>> {
+    py.detach(|| scholar_text::academic::cluster_repeated_texts(&texts, jaccard_threshold))
+        .map_err(to_py_err)
+}
+
+/// Normalize and validate an idempotency key.
+#[pyfunction]
+fn normalize_idempotency_key(raw: &str) -> PyResult<String> {
+    scholar_jobs::normalize_idempotency_key(raw).map_err(to_py_err)
+}
+
+/// Decide whether an idempotent job request should create a new job, return an
+/// existing job, or raise a kind conflict.
+#[pyfunction]
+#[pyo3(signature = (existing_status, existing_kind, requested_kind))]
+fn decide_idempotency(
+    existing_status: Option<&str>,
+    existing_kind: Option<&str>,
+    requested_kind: &str,
+) -> PyResult<&'static str> {
+    scholar_jobs::decide_idempotency(existing_status, existing_kind, requested_kind)
+        .map(|d| d.as_str())
+        .map_err(to_py_err)
+}
+
+/// Evaluate a job failure against retry policy: returns
+/// `(next_status, next_attempts, retry_delay_ms, move_to_dlq)`.
+#[pyfunction]
+#[pyo3(signature = (attempts, max_attempts=3, base_delay_ms=1000, max_delay_ms=30000))]
+fn evaluate_job_failure(
+    attempts: u32,
+    max_attempts: u32,
+    base_delay_ms: u64,
+    max_delay_ms: u64,
+) -> PyResult<(&'static str, u32, Option<u64>, bool)> {
+    let policy = scholar_jobs::RetryPolicy {
+        max_attempts,
+        base_delay_ms,
+        max_delay_ms,
+    };
+    let decision = scholar_jobs::evaluate_failure(attempts, policy).map_err(to_py_err)?;
+    Ok((
+        decision.next_status.as_str(),
+        decision.next_attempts,
+        decision.retry_delay_ms,
+        decision.move_to_dlq,
+    ))
+}
+
+/// Plan startup recovery for interrupted jobs: takes `[(job_id, status, attempts, max_attempts)]`
+/// and returns `[(job_id, action, next_attempts)]`.
+#[pyfunction]
+fn plan_job_startup_recovery(
+    py: Python<'_>,
+    jobs: Vec<(String, String, u32, u32)>,
+) -> PyResult<Vec<(String, &'static str, u32)>> {
+    let actions = py
+        .detach(|| scholar_jobs::plan_startup_recovery(&jobs))
+        .map_err(to_py_err)?;
+    Ok(actions
+        .into_iter()
+        .map(|a| (a.job_id, a.action.as_str(), a.next_attempts))
+        .collect())
+}
+
 /// Native Python extension module `scholar_rust`.
 #[pymodule]
 fn scholar_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -136,5 +254,14 @@ fn scholar_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(detect_overlapping_doc, m)?)?;
     m.add_function(wrap_pyfunction!(detect_overlapping_doc_flat, m)?)?;
     m.add_function(wrap_pyfunction!(cluster_similar_vectors, m)?)?;
+    m.add_function(wrap_pyfunction!(parse_syllabus_units, m)?)?;
+    m.add_function(wrap_pyfunction!(extract_course_outcomes, m)?)?;
+    m.add_function(wrap_pyfunction!(extract_question_markers, m)?)?;
+    m.add_function(wrap_pyfunction!(cluster_repeated_texts, m)?)?;
+    m.add_function(wrap_pyfunction!(match_concepts_to_targets, m)?)?;
+    m.add_function(wrap_pyfunction!(normalize_idempotency_key, m)?)?;
+    m.add_function(wrap_pyfunction!(decide_idempotency, m)?)?;
+    m.add_function(wrap_pyfunction!(evaluate_job_failure, m)?)?;
+    m.add_function(wrap_pyfunction!(plan_job_startup_recovery, m)?)?;
     Ok(())
 }

@@ -6,7 +6,7 @@ from uuid import uuid4
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
 
 import scholarai.llm
 from scholarai.api import job_service
@@ -62,8 +62,45 @@ def list_documents(course: str | None = None, search: str | None = None) -> list
 async def upload_document(
     file: UploadFile = File(...),
     course: str | None = Form(None),
+    doc_type: str = Form("study_material"),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> DocumentOut:
     course_name = course.strip() if course else None
+    if doc_type not in ("study_material", "syllabus", "course_outcomes"):
+        raise HTTPException(
+            status_code=400,
+            detail="doc_type must be 'study_material', 'syllabus', or 'course_outcomes'",
+        )
+
+    if idempotency_key:
+        try:
+            norm_key = job_service.normalize_idempotency_key(idempotency_key)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        session = get_session()
+        try:
+            from scholarai.storage.models import BackgroundJob
+            existing_job = (
+                session.query(BackgroundJob)
+                .filter(BackgroundJob.idempotency_key == norm_key)
+                .first()
+            )
+            if existing_job is not None:
+                if existing_job.kind != "ingest":
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"Idempotency-Key '{norm_key}' already bound to kind '{existing_job.kind}'",
+                    )
+                existing_doc_id = (existing_job.payload or {}).get("documentId")
+                if existing_doc_id is not None:
+                    doc_row = session.get(Document, existing_doc_id)
+                    if doc_row is not None:
+                        return DocumentUploadOut(
+                            **_serialize(doc_row, doc_row.course.name if doc_row.course else "").model_dump(),
+                            jobId=existing_job.id,
+                        )
+        finally:
+            session.close()
 
     filename = Path(file.filename or "upload").name
     suffix = Path(filename).suffix.lower()
@@ -103,6 +140,7 @@ async def upload_document(
         if existing:
             existing.status = "processing"
             existing.error = None
+            existing.doc_type = doc_type
             session.commit()
             doc_id = existing.id
             stub_out = _serialize(existing, course_name)
@@ -112,6 +150,7 @@ async def upload_document(
                 path=str(dest.resolve()),
                 title=Path(filename).stem,
                 file_type=suffix.lstrip("."),
+                doc_type=doc_type,
                 content_hash="",
                 size_kb=size_kb,
                 pages=0,
@@ -127,55 +166,119 @@ async def upload_document(
     finally:
         session.close()
 
-    job_id = job_service.create_job(
-        "ingest", label=f"Ingesting {filename}", payload={"documentId": doc_id, "course": course_name}
-    )
-    get_pool().submit(_ingest_bg, dest, course_name, doc_id, job_id)
+    try:
+        job_id, created = job_service.create_or_get_job(
+            "ingest",
+            label=f"Ingesting {filename}",
+            payload={
+                "documentId": doc_id,
+                "path": str(dest.resolve()),
+                "course": course_name,
+                "docType": doc_type,
+            },
+            idempotency_key=idempotency_key,
+        )
+    except job_service.IdempotencyConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if created:
+        job_service.enqueue_job(job_id)
     return DocumentUploadOut(**stub_out.model_dump(), jobId=job_id)
 
 
 @router.post("/documents/reindex-all", response_model=JobOut, status_code=202)
-def reindex_all_endpoint(background_tasks: BackgroundTasks) -> JobOut:
+def reindex_all_endpoint(
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> JobOut:
+    if not idempotency_key:
+        active = job_service.find_active_job("reindex", scope="all")
+        if active is not None:
+            return JobOut(**active)
+
     session = get_session()
     try:
         total = session.query(Document).filter(Document.is_deleted == False).count()
     finally:
         session.close()
 
-    job_id = job_service.create_job(
-        "reindex",
-        label=f"Re-embedding all {total} documents",
-        payload={"documentCount": total},
-    )
-    background_tasks.add_task(_reindex_all_bg, job_id)
+    try:
+        job_id, created = job_service.create_or_get_job(
+            "reindex",
+            label=f"Re-embedding all {total} documents",
+            payload={"scope": "all", "documentCount": total},
+            idempotency_key=idempotency_key,
+        )
+    except job_service.IdempotencyConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if created:
+        job_service.enqueue_job(job_id)
     raw = job_service.get_job(job_id)
     return JobOut(**raw)
 
 
-def _reindex_all_bg(job_id: str) -> None:
-    job_service.mark_running(job_id)
+def _ingest_job_handler(job_id: str, payload: dict) -> dict | None:
+    """Durable ingestion handler — runs inside worker pool with retry + DLQ."""
+    doc_id = int(payload["documentId"])
+    path = Path(payload["path"])
+    course_name = payload.get("course") or ""
+    doc_type = payload.get("docType") or "study_material"
     try:
-        results = reindex_all()
-        job_service.mark_done(job_id, {"results": results})
-    except Exception as exc:
-        job_service.mark_failed(job_id, str(exc)[:500])
-
-
-def _ingest_bg(path: Path, course_name: str, doc_id: int, job_id: str) -> None:
-    """Background ingestion task — updates Document + Job status on completion."""
-    job_service.mark_running(job_id)
-    try:
-        status = ingest_file(path, course_name)
+        status = ingest_file(path, course_name, doc_type=doc_type)
         if status == "no-content":
             _set_doc_status(doc_id, "failed", "No extractable text in document")
-            job_service.mark_failed(job_id, "No extractable text in document")
-        else:
-            _set_doc_status(doc_id, "indexed")
-            record_activity("document", f"Indexed {path.name}", course_name)
-            job_service.mark_done(job_id, {"documentId": doc_id, "status": status})
+            raise RuntimeError("No extractable text in document")
+        _set_doc_status(doc_id, "indexed")
+        record_activity("document", f"Indexed {path.name}", course_name)
+        return {"documentId": doc_id, "status": status}
     except Exception as exc:  # noqa: BLE001
         _set_doc_status(doc_id, "failed", str(exc)[:500])
-        job_service.mark_failed(job_id, str(exc))
+        raise
+
+
+def _reindex_job_handler(job_id: str, payload: dict) -> dict | None:
+    """Durable reindex handler for both reindex-all and course reindex."""
+    scope = payload.get("scope", "all")
+    if scope == "course":
+        course_id = int(payload["courseId"])
+        session = get_session()
+        try:
+            from scholarai.storage.models import Course
+            course = session.get(Course, course_id)
+            if not course:
+                raise RuntimeError(f"Course {course_id} not found")
+            doc_paths = [(d.id, d.path, d.title) for d in course.documents if not d.is_deleted]
+            course_name = course.name
+        finally:
+            session.close()
+        results: dict[str, str] = {}
+        failed = 0
+        for _doc_id, path_str, title in doc_paths:
+            p = Path(path_str)
+            if not p.exists():
+                results[title] = "missing"
+                failed += 1
+                continue
+            try:
+                results[title] = ingest_file(p, course_name)
+            except Exception as exc:  # noqa: BLE001
+                results[title] = f"failed: {exc!s:.100}"
+                failed += 1
+        if failed:
+            raise RuntimeError(f"{failed} document(s) failed during reindex")
+        return {"results": results}
+
+    results = reindex_all()
+    return {"results": results}
+
+
+def register_document_job_handlers() -> None:
+    job_service.register_handler("ingest", _ingest_job_handler)
+    job_service.register_handler("reindex", _reindex_job_handler)
 
 
 def _set_doc_status(doc_id: int, status: str, error: str | None = None) -> None:

@@ -4,9 +4,11 @@ import {
   CheckCircle2,
   Clock,
   Loader2,
+  RotateCcw,
+  Trash2,
   XCircle,
 } from "lucide-react";
-import { api, JobItem } from "../lib/api";
+import { api, DeadLetterJobItem, JobItem } from "../lib/api";
 import { IconButton } from "@paper-ui/components/buttons";
 import { PaperBadge } from "@paper-ui/components/badges";
 import {
@@ -34,6 +36,7 @@ const STATUS_TONES: Record<string, "ochre" | "sky" | "sage" | "brick"> = {
   running: "sky",
   done: "sage",
   failed: "brick",
+  dead_letter: "brick",
   success: "sage",
   error: "brick",
 };
@@ -43,16 +46,17 @@ const STATUS_ICONS: Record<string, typeof Clock> = {
   running: Loader2,
   done: CheckCircle2,
   failed: XCircle,
+  dead_letter: XCircle,
   success: CheckCircle2,
   error: XCircle,
 };
 
 function StatusChip({ status }: { status: JobItem["status"] }) {
-  const Icon = STATUS_ICONS[status];
+  const Icon = STATUS_ICONS[status] ?? Clock;
   return (
-    <PaperBadge tone={STATUS_TONES[status]}>
+    <PaperBadge tone={STATUS_TONES[status] ?? "ochre"}>
       <Icon size={10} strokeWidth={2} className={status === "running" ? "animate-spin" : undefined} />
-      {status}
+      {status === "dead_letter" ? "dead letter" : status}
     </PaperBadge>
   );
 }
@@ -73,6 +77,7 @@ type DisplayItem =
 
 export function JobsIndicator() {
   const [jobs, setJobs] = useState<JobItem[]>([]);
+  const [dlqJobs, setDlqJobs] = useState<DeadLetterJobItem[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const notifications = useNotificationStore((s) => s.notifications);
   const unread = useNotificationStore((s) => s.unread);
@@ -85,14 +90,33 @@ export function JobsIndicator() {
 
   const fetchJobs = async () => {
     try {
-      const data = await api.listJobs();
+      const [data, dlq] = await Promise.all([api.listJobs(), api.listDlqJobs()]);
       const sorted = [...data].sort(
         (a, b) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
       setJobs(sorted.slice(0, MAX_DISPLAYED));
+      setDlqJobs(dlq.filter((d) => !d.replayedJobId).slice(0, MAX_DISPLAYED));
     } catch {
       // silently ignore; don't break the UI on transient errors
+    }
+  };
+
+  const handleReplayDlq = async (dlqId: string) => {
+    try {
+      await api.replayDlqJob(dlqId);
+      await fetchJobs();
+    } catch {
+      // silent
+    }
+  };
+
+  const handleDismissDlq = async (dlqId: string) => {
+    try {
+      await api.deleteDlqJob(dlqId);
+      await fetchJobs();
+    } catch {
+      // silent
     }
   };
 
@@ -176,6 +200,39 @@ export function JobsIndicator() {
             </div>
           ) : (
             <ul className="divide-y divide-border">
+              {dlqJobs.length > 0 && (
+                <li className="bg-black/[0.02] px-4 py-2">
+                  <p className="mb-1.5 font-architect text-[11px] font-semibold uppercase tracking-wide text-[#a3544a]">
+                    Dead Letter Queue ({dlqJobs.length})
+                  </p>
+                  <div className="space-y-2">
+                    {dlqJobs.map((d) => (
+                      <div key={`dlq-${d.id}`} className="flex items-start gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-architect text-xs text-ink">{d.label || d.kind}</p>
+                          {d.error && (
+                            <p className="truncate font-kalam text-[11px] text-[#a3544a]">{d.error}</p>
+                          )}
+                        </div>
+                        <button
+                          onClick={() => handleReplayDlq(d.id)}
+                          title="Replay job"
+                          className="rounded p-1 text-ink-muted hover:bg-black/[0.05] hover:text-ink"
+                        >
+                          <RotateCcw className="size-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleDismissDlq(d.id)}
+                          title="Dismiss"
+                          className="rounded p-1 text-ink-muted hover:bg-black/[0.05] hover:text-[#a3544a]"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </li>
+              )}
               {merged.map((item) =>
                 item._kind === "job" ? (
                   <li key={`job-${item.data.id}`} className="flex items-start gap-3 px-4 py-3">
