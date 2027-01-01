@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 scholar-core = { path = "../scholar-core" }
+tracing = { workspace = true }
 
 [dev-dependencies]
 criterion = "0.5"

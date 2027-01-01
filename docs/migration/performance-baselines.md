@@ -100,9 +100,11 @@ Latency measured without `tracemalloc` hook overhead; peak Python traced memory 
 - `scripts/bench_overlap.py` (`detect_overlapping_document`, 100 query chunks vs 500 store chunks):
   - Initial (`f5f7522`): `python` **157.135 ms** median (`197.304 ms` P95) vs `rust` **13.193 ms** median (`13.970 ms` P95) — **11.91× speedup**.
   - Post-review (`f64` dot/norm + deterministic tie-break + single-pass Python extraction): `python` **161.014 ms** median (`165.234 ms` P95, `144.63 KB` peak traced) vs `rust` **10.408 ms** median (`10.749 ms` P95, `1115.22 KB` peak traced) — **15.47× speedup** (`ACCEPT`).
+  - Arrow + flat `PyBuffer` + `rayon` (`detect_overlapping_doc_flat` on `main`): `python` **158.533 ms** median (`162.849 ms` P95, `142.93 KB` peak traced) vs `rust` **3.135 ms** median (`4.406 ms` P95, **`35.29 KB`** peak traced) — **50.57× speedup** and **31.6× lower Python traced memory**.
+  - Large-corpus `200×2000` (64-d) `detect_overlapping_doc_flat`: sequential `14.18 ms` → `rayon` parallel **`5.302 ms`** (**2.67× speedup**).
 - End-to-End `ingest_file` Impact with `duplicate_detection.enabled = True` (500-chunk pre-seeded course, dummy 64-d embeddings, `chunking.backend = "rust"`, `metadata_extraction = False`, no Ollama):
-  - `medium_lecture.md` (69 chunks): `python` **125.121 ms** median (`131.445 ms` P95) → `rust` **23.203 ms** median (`23.803 ms` P95) — **5.39× speedup**.
-  - `large_corpus.txt` (880 chunks): `python` **1440.817 ms** median (`1457.713 ms` P95) → `rust` **42.510 ms** median (`44.992 ms` P95) — **33.89× speedup**.
+  - `medium_lecture.md` (69 chunks): `python` **126.026 ms** median (`139.197 ms` P95) → `rust` **17.483 ms** median (`21.379 ms` P95) — **7.21× speedup**.
+  - `large_corpus.txt` (880 chunks): `python` **1454.992 ms** median (`1587.369 ms` P95) → `rust` **24.885 ms** median (`28.793 ms` P95) — **58.47× speedup**.
 - `vectors.py` `hybrid_search` RRF (`200x200`): **0.1335 ms** (Phase 0).
 - No remaining pure-Python CPU kernel justifies PyO3 boundary/maintenance cost at this time; `detect_overlapping_document` should be addressed via Python/LanceDB batching if needed.
 

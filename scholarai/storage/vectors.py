@@ -491,6 +491,8 @@ def detect_overlapping_document(
                 "Build it with: uv run maturin develop -m rust/crates/scholar-python/Cargo.toml"
             ) from exc
 
+        import numpy as np
+
         where_clause = f"course = {_quote(course)}" if course else None
         total = tbl.count_rows(where_clause) if where_clause else tbl.count_rows()
         if total == 0:
@@ -498,7 +500,41 @@ def detect_overlapping_document(
         q = tbl.search().select(["document_id", "vector"]).limit(total)
         if where_clause:
             q = q.where(where_clause)
-        rows = q.to_list()
+        table_arrow = q.to_arrow()
+        if table_arrow.num_rows == 0:
+            return None
+
+        doc_col = table_arrow.column("document_id").combine_chunks()
+        vec_col = table_arrow.column("vector").combine_chunks()
+        if (
+            doc_col.null_count == 0
+            and vec_col.null_count == 0
+            and hasattr(vec_col, "values")
+            and hasattr(vec_col.type, "list_size")
+        ):
+            dim = int(vec_col.type.list_size)
+            try:
+                q_arr = np.asarray(embeddings, dtype=np.float32)
+            except ValueError:
+                q_arr = None
+            if q_arr is not None and q_arr.ndim == 2 and q_arr.shape[1] == dim and dim > 0:
+                q_flat = np.ascontiguousarray(q_arr, dtype=np.float32).ravel()
+                c_flat = np.ascontiguousarray(
+                    vec_col.values.to_numpy(zero_copy_only=False), dtype=np.float32
+                )
+                doc_ids = np.ascontiguousarray(
+                    doc_col.to_numpy(zero_copy_only=False), dtype=np.int64
+                )
+                return rust_mod.detect_overlapping_doc_flat(
+                    q_flat,
+                    c_flat,
+                    dim,
+                    doc_ids,
+                    threshold=threshold,
+                    exclude_doc_id=exclude_doc_id,
+                )
+
+        rows = table_arrow.to_pylist()
         corpus_vecs: list[list[float]] = []
         corpus_doc_ids: list[int] = []
         for r in rows:

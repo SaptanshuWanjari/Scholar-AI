@@ -15,3 +15,5 @@ license = "MIT"
 [workspace.dependencies]
 thiserror = "2"
 pyo3 = "0.30"
+rayon = "1.10"
+tracing = "0.1"

@@ -11,6 +11,9 @@ pub enum ScholarError {
     /// Raised when configuration parameters violate domain invariants.
     #[error("invalid configuration: {0}")]
     InvalidConfig(String),
+    /// Raised when caller-supplied data violates shape or value invariants.
+    #[error("invalid input: {0}")]
+    InvalidInput(String),
 }
 
 /// Result alias for Scholar-AI Rust crates.

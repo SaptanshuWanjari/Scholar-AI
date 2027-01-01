@@ -162,3 +162,24 @@ def test_default_overlap_backend_is_rust_and_python_rollback_works(tmp_path) -> 
         assert _run_overlap(queries, backend="python") == _run_overlap(queries, backend="rust") == 10
     finally:
         s.paths.data_dir = orig_data_dir
+
+
+def test_cluster_similar_vectors_matches_python_reference() -> None:
+    import numpy as np
+    import scholar_rust
+
+    vecs = np.array(
+        [
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.98, 0.1, 0.0],
+            [0.0, 0.0, 0.0],
+            [0.05, 0.99, 0.0],
+        ],
+        dtype=np.float32,
+    )
+    rust_clusters = scholar_rust.cluster_similar_vectors(vecs.ravel(), 3, threshold=0.85)
+    assert rust_clusters == [[0, 2], [1, 4], [3]]
+
+    with pytest.raises(ValueError, match="multiple of dim"):
+        scholar_rust.cluster_similar_vectors(np.array([1.0, 0.0, 0.0], dtype=np.float32), 2)

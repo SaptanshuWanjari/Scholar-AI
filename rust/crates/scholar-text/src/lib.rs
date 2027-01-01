@@ -40,7 +40,7 @@ pub fn chunk_text(text: &str, config: ChunkConfig) -> Result<Vec<String>> {
 
     let budget = config.chunk_size;
     let overlap = config.chunk_overlap;
-    let mut chunks: Vec<String> = Vec::new();
+    let mut chunks: Vec<String> = Vec::with_capacity((text.len() / budget).max(1));
     let mut current: Vec<&str> = Vec::new();
     let mut current_len: usize = 0;
 
@@ -96,6 +96,12 @@ pub fn chunk_texts_batch<S: AsRef<str>>(
     for t in texts {
         out.push(chunk_text(t.as_ref(), config)?);
     }
+    tracing::debug!(
+        batch_len = texts.len(),
+        chunk_size = config.chunk_size,
+        chunk_overlap = config.chunk_overlap,
+        "chunk_texts_batch completed"
+    );
     Ok(out)
 }
 
