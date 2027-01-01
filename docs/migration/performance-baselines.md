@@ -96,6 +96,8 @@ Latency measured without `tracemalloc` hook overhead; peak Python traced memory 
 ## Phase 6 Re-Profiling Verdict: `STOP` (No Further Migration Justified)
 
 - `loaders.py` diagram bbox-merge loop (`while changed:`) on 500 synthetic `fitz.Rect` boxes: **3.45 ms** (`fitz.Rect` is C-backed).
+- `scripts/bench_pdf_dense.py` (`dense_10p.pdf`, 10 pages, 80 rects/page, OCR/vision/tables off): **609.387 ms** median (`625.823 ms` P95), dominated by PyMuPDF C extraction/rendering.
+- `scripts/bench_overlap.py` (`detect_overlapping_document`, 100 query chunks vs 500 store chunks): **184.900 ms** median (`224.177 ms` P95), dominated by 100 sequential LanceDB `tbl.search` calls (~1.85 ms/call).
 - `vectors.py` `hybrid_search` RRF (`200x200`): **0.1335 ms** (Phase 0).
-- No remaining pure-Python CPU kernel justifies PyO3 boundary/maintenance cost at this time.
+- No remaining pure-Python CPU kernel justifies PyO3 boundary/maintenance cost at this time; `detect_overlapping_document` should be addressed via Python/LanceDB batching if needed.
 
