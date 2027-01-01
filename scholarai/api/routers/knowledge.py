@@ -26,8 +26,25 @@ async def build(req: KGBuildRequest) -> KGBuildResponse:
 
 
 @router.get("/knowledge-graph", response_model=KGGraphOut)
-def get_graph(course: str | None = None) -> KGGraphOut:
-    return KGGraphOut(**knowledge_service.graph(course))
+def get_graph(
+    course: str | None = None,
+    center_id: str | None = None,
+    depth: int = 2,
+    include_pyq: bool = False,
+) -> KGGraphOut:
+    return KGGraphOut(
+        **knowledge_service.graph(
+            course, center_id=center_id, depth=depth, include_pyq=include_pyq
+        )
+    )
+
+
+@router.post("/knowledge/neo4j/sync")
+def sync_neo4j(course: str | None = None) -> dict:
+    try:
+        return knowledge_service.sync_neo4j(course)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.get("/knowledge/sidebar")

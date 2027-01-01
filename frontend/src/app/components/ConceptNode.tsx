@@ -146,6 +146,7 @@ export const ConceptNode = memo(function ConceptNode({
   selected,
 }: NodeProps & { data: ConceptData }) {
   const s = sizeMap[data.size];
+  const nodeType = data.nodeType ?? "concept";
   const masteryColor = MASTERY_DOT[data.masteryStatus] ?? MASTERY_DOT.Unknown;
   const artifacts = data.artifactCounts ?? { flashcards: 0, whiteboards: 0, revisions: 0, packages: 0 };
   const hasBadges =
@@ -153,6 +154,87 @@ export const ConceptNode = memo(function ConceptNode({
     artifacts.whiteboards > 0 ||
     artifacts.revisions > 0 ||
     artifacts.packages > 0;
+
+  if (nodeType === "unit") {
+    return (
+      <div
+        className={`relative cursor-pointer rounded-xl border-2 px-3.5 py-2.5 text-center shadow-sm transition-colors ${
+          selected
+            ? "border-indigo-600 bg-indigo-50"
+            : "border-indigo-300 bg-slate-50"
+        }`}
+        style={{ minWidth: 128 }}
+      >
+        {positions.map((pos) => (
+          <span key={pos}>
+            <Handle type="target" position={pos} style={handleStyle} />
+            <Handle type="source" position={pos} style={handleStyle} />
+          </span>
+        ))}
+        <span className="inline-block rounded bg-indigo-100 px-1.5 py-0.5 font-architect text-[9px] font-bold uppercase tracking-wider text-indigo-700">
+          Unit
+        </span>
+        <div className="mt-1 font-architect text-[12px] font-semibold leading-snug text-slate-900">
+          {data.label}
+        </div>
+        <div className="mt-0.5 font-kalam text-[10px] text-slate-500">
+          {data.refCount} topics
+        </div>
+      </div>
+    );
+  }
+
+  if (nodeType === "co") {
+    return (
+      <div
+        className={`relative cursor-pointer rounded-full border-2 px-4 py-2 text-center shadow-sm transition-colors ${
+          selected
+            ? "border-amber-600 bg-amber-50"
+            : "border-amber-400 bg-emerald-50/70"
+        }`}
+        style={{ minWidth: 96 }}
+      >
+        {positions.map((pos) => (
+          <span key={pos}>
+            <Handle type="target" position={pos} style={handleStyle} />
+            <Handle type="source" position={pos} style={handleStyle} />
+          </span>
+        ))}
+        <span className="inline-block rounded-full bg-amber-100 px-1.5 py-0.5 font-architect text-[9px] font-bold uppercase tracking-wider text-amber-800">
+          CO
+        </span>
+        <div className="mt-0.5 font-architect text-[12px] font-bold leading-snug text-amber-950">
+          {data.label}
+        </div>
+      </div>
+    );
+  }
+
+  if (nodeType === "paper") {
+    return (
+      <div
+        className={`relative cursor-pointer rounded-md border-2 px-2.5 py-2 text-center shadow-sm transition-colors ${
+          selected
+            ? "border-stone-800 bg-stone-200"
+            : "border-stone-400 bg-stone-100"
+        }`}
+        style={{ minWidth: 88, maxWidth: 140 }}
+      >
+        {positions.map((pos) => (
+          <span key={pos}>
+            <Handle type="target" position={pos} style={handleStyle} />
+            <Handle type="source" position={pos} style={handleStyle} />
+          </span>
+        ))}
+        <span className="inline-block rounded bg-stone-700 px-1.5 py-0.5 font-architect text-[9px] font-bold uppercase tracking-wider text-white">
+          Paper
+        </span>
+        <div className="mt-1 truncate font-architect text-[11px] font-medium text-stone-900">
+          {data.label}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

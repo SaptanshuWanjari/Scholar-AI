@@ -67,6 +67,30 @@ export interface PyqQuestion {
   type: string;
   marks: number | null;
   year: number | null;
+  unitId?: number | null;
+  declaredCo?: string | null;
+  declaredBloom?: string | null;
+  predictedBloom?: string | null;
+  bloomStatus?: string;
+  coStatus?: string;
+  syllabusStatus?: string;
+}
+
+export interface PaperAuditResult {
+  summary: {
+    critical_count?: number;
+    warning_count?: number;
+    questions_audited?: number;
+    [key: string]: unknown;
+  };
+  findings: Array<{
+    qid?: number;
+    severity?: string;
+    check?: string;
+    message?: string;
+    [key: string]: unknown;
+  }>;
+  stageStatuses: Array<{ stage: string; status: string }>;
 }
 
 export interface PyqTopicFreq {
@@ -134,6 +158,10 @@ export interface PyqAnalysis {
     weakTopics?: string[];
     strongTopics?: string[];
   };
+  bloomDistribution?: { level: string; count: number }[];
+  coCoverage?: { code: string; description: string; questions: number }[];
+  unitCoverage?: { unitNumber: number; title: string; questions: number }[];
+  repeatClusters?: { count: number; representative: string; years: number[]; questionIds: number[] }[];
 }
 
 export const examApi = {
@@ -197,5 +225,8 @@ export const examApi = {
       `/api/pyq/sync-knowledge-graph?course=${encodeURIComponent(course)}`,
       { method: "POST" }
     );
+  },
+  auditPyqPaper(paperId: number): Promise<PaperAuditResult> {
+    return request<PaperAuditResult>(`/api/pyq/papers/${paperId}/audit`, { method: "POST" });
   },
 };

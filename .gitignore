@@ -26,3 +26,5 @@ bak/
 /.idea/
 scholar.key
 rust/target/
+
+.agents/

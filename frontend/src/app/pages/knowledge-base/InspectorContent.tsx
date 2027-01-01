@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import type { Node, Edge } from "@xyflow/react";
 import type { ConceptData } from "../../lib/graph-data";
 import { toast } from "@/app/lib/toast";
-import { PaperButton, GhostButton } from "@paper-ui/components/buttons";
+import { PaperButton, GhostButton, ChipButton } from "@paper-ui/components/buttons";
 import { Pill } from "@paper-ui/components/badges";
 import { PaperBadge } from "@paper-ui/components/badges";
 import { DependencyInspector } from "../../components/DependencyInspector";
@@ -39,7 +39,13 @@ export function InspectorContent({
   onOpenDrawer: () => void;
 }) {
   const { setField } = useKnowledgeBaseStore();
-  const { concept, loading } = useConcept(conceptId);
+  const selectedNode = useMemo(
+    () => graph?.nodes.find((n) => n.id === conceptId) ?? null,
+    [graph, conceptId],
+  );
+  const nodeType = selectedNode?.data.nodeType ?? "concept";
+
+  const { concept, loading } = useConcept(nodeType === "concept" ? conceptId : null);
   const navigate = useNavigate();
   const [discoveries, setDiscoveries] = useState<string[] | null>(null);
   const [discovering, setDiscovering] = useState(false);
@@ -68,6 +74,52 @@ export function InspectorContent({
       setDiscovering(false);
     }
   }, [conceptId]);
+
+  if (selectedNode && nodeType !== "concept") {
+    const typeLabel =
+      nodeType === "unit"
+        ? "Syllabus Unit"
+        : nodeType === "co"
+          ? "Course Outcome"
+          : "Past Question Paper";
+    return (
+      <div className="space-y-0 divide-y divide-[#e8e3d8]">
+        <div className="p-5 space-y-2">
+          <PaperBadge tone={nodeType === "unit" ? "lavender" : nodeType === "co" ? "ochre" : "ink"}>
+            {typeLabel}
+          </PaperBadge>
+          <h2 className="font-architect text-2xl leading-tight text-ink">
+            {selectedNode.data.label}
+          </h2>
+          {selectedNode.data.description && (
+            <p className="font-kalam text-sm leading-relaxed text-ink-muted">
+              {selectedNode.data.description}
+            </p>
+          )}
+        </div>
+
+        {connectedNodes.length > 0 && (
+          <div className="p-4">
+            <InspectorBlock title={`Linked Nodes (${connectedNodes.length})`}>
+              <div className="flex flex-wrap gap-1.5">
+                {connectedNodes.map((n) => (
+                  <ChipButton
+                    key={n.id}
+                    type="button"
+                    tone="paper"
+                    onClick={() => setField("selectedId", n.id)}
+                    className="h-7 px-2.5 text-xs"
+                  >
+                    {n.data.label}
+                  </ChipButton>
+                ))}
+              </div>
+            </InspectorBlock>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   if (loading || !concept) {
     return (

@@ -10,6 +10,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 scholar-core = { path = "../scholar-core" }
+scholar-graph = { path = "../scholar-graph" }
 scholar-jobs = { path = "../scholar-jobs" }
 scholar-retrieval = { path = "../scholar-retrieval" }
 scholar-text = { path = "../scholar-text" }

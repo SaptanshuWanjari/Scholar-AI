@@ -15,6 +15,7 @@ export interface KGNode {
   importance: number;
   artifactCounts: { flashcards: number; whiteboards: number; revisions: number; packages: number };
   depConceptId: number | null;
+  nodeType?: "concept" | "unit" | "co" | "paper";
 }
 
 export interface KGEdge {
@@ -22,13 +23,14 @@ export interface KGEdge {
   source: string;
   target: string;
   label: string;
-  edgeType?: "semantic" | "prerequisite";
+  edgeType?: "semantic" | "prerequisite" | "belongs_to_unit" | "maps_to_co" | "asked_in";
   confidence?: number;
 }
 
 export interface KGGraph {
   nodes: KGNode[];
   edges: KGEdge[];
+  source?: "neo4j" | "rust_embedded" | "python" | string;
 }
 
 export interface KGSidebar {
@@ -186,11 +188,24 @@ export const knowledgeApi = {
   buildKnowledgeGraph(course?: string | null, maxDocuments = 8): Promise<{ concepts: number; edges: number }> {
     return request<{ concepts: number; edges: number }>("/api/knowledge/build", json({ course, max_documents: maxDocuments }));
   },
-  getKnowledgeGraph(course?: string | null): Promise<KGGraph> {
+  getKnowledgeGraph(
+    course?: string | null,
+    opts?: { centerId?: string | null; depth?: number; includePyq?: boolean },
+  ): Promise<KGGraph> {
     const p = new URLSearchParams();
     if (course) p.set("course", course);
+    if (opts?.centerId) p.set("center_id", opts.centerId);
+    if (opts?.depth != null) p.set("depth", String(opts.depth));
+    if (opts?.includePyq != null) p.set("include_pyq", String(opts.includePyq));
     const qs = p.toString();
     return request<KGGraph>(`/api/knowledge-graph${qs ? `?${qs}` : ""}`);
+  },
+  syncNeo4jGraph(course?: string | null): Promise<{ syncedNodes: number; syncedEdges: number; status: string }> {
+    const qs = course ? `?course=${encodeURIComponent(course)}` : "";
+    return request<{ syncedNodes: number; syncedEdges: number; status: string }>(
+      `/api/knowledge/neo4j/sync${qs}`,
+      { method: "POST" },
+    );
   },
   getKnowledgeSidebar(course?: string | null): Promise<KGSidebar> {
     const p = new URLSearchParams();

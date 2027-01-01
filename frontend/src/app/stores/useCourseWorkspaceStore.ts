@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-type Tab = "overview" | "documents" | "artifacts" | "settings";
+type Tab = "overview" | "documents" | "syllabus" | "artifacts" | "settings";
 
 interface CourseWorkspaceState {
   selectedCourseId: string | null;

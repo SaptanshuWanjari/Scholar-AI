@@ -25,6 +25,7 @@ export function GraphCanvas({
   searchQuery,
   activeFilters,
   masteryFilters,
+  layerFilters,
   activeCollection,
   degreeOfSeparation,
   distances,
@@ -38,6 +39,7 @@ export function GraphCanvas({
   searchQuery: string;
   activeFilters: string[];
   masteryFilters: string[];
+  layerFilters?: string[];
   activeCollection: string | null;
   degreeOfSeparation: number | "all";
   distances: Record<string, number> | null;
@@ -51,19 +53,24 @@ export function GraphCanvas({
     () =>
       sourceNodes.map((n) => {
         const cluster = n.data.cluster as string;
+        const nodeType = n.data.nodeType ?? "concept";
 
         const searchMatch = !q || n.data.label.toLowerCase().includes(q);
         const collectionMatch = !activeCollection || `col-${cluster}` === activeCollection;
         const nodeSourceType = CLUSTER_SOURCE[cluster];
         const sourceMatch = !nodeSourceType || activeFilters.includes(nodeSourceType);
-        const masteryMatch = masteryFilters.length === 0 || masteryFilters.includes(n.data.masteryStatus);
+        const masteryMatch =
+          nodeType !== "concept" ||
+          masteryFilters.length === 0 ||
+          masteryFilters.includes(n.data.masteryStatus);
+        const layerMatch = !layerFilters || layerFilters.includes(nodeType);
 
         let degreeMatch = true;
         if (selectedId && degreeOfSeparation !== "all" && distances) {
           degreeMatch = distances[n.id] !== undefined;
         }
 
-        const visible = searchMatch && collectionMatch && sourceMatch && degreeMatch && masteryMatch;
+        const visible = searchMatch && collectionMatch && sourceMatch && degreeMatch && masteryMatch && layerMatch;
 
         return {
           ...n,
@@ -71,7 +78,7 @@ export function GraphCanvas({
           style: { opacity: visible ? 1 : 0.12, transition: "opacity 0.2s" },
         };
       }),
-    [sourceNodes, selectedId, q, activeFilters, masteryFilters, activeCollection, degreeOfSeparation, distances],
+    [sourceNodes, selectedId, q, activeFilters, masteryFilters, layerFilters, activeCollection, degreeOfSeparation, distances],
   );
 
   const [nodes, setNodes, onNodesChange] = useNodesState(styledNodes);

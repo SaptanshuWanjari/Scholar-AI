@@ -231,6 +231,14 @@ def create_app() -> FastAPI:
 
     frontend_dist = Path(__file__).parent.parent.parent / "frontend" / "dist"
     if frontend_dist.exists():
+        @app.middleware("http")
+        async def _no_cache_html(request: Request, call_next):
+            response = await call_next(request)
+            content_type = response.headers.get("content-type", "")
+            if content_type.startswith("text/html"):
+                response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+            return response
+
         app.frontend("/", directory=str(frontend_dist))
 
     return app

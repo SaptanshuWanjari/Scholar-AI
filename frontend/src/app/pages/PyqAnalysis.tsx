@@ -20,6 +20,11 @@ import {
   Save,
   Share2,
   X,
+  ShieldCheck,
+  Loader2,
+  ChevronDown,
+  ChevronRight,
+  Repeat,
 } from "lucide-react";
 import { toast } from "@/app/lib/toast";
 
@@ -27,7 +32,9 @@ import { toast } from "@/app/lib/toast";
 import { Container } from "@/paper-ui/components/layout/Container";
 import { MetricCard as PaperMetricCard } from "@/paper-ui/components/cards";
 import { PaperButton, GhostButton } from "@/paper-ui/components/buttons";
-import { PaperBadge } from "@/paper-ui/components/badges/PaperBadge";
+import { PaperBadge, Pill } from "@/paper-ui/components/badges";
+import { Tabs } from "@/paper-ui/components/navigation";
+import { SketchProgress } from "@/paper-ui/components/progress";
 import {
   PaperInput,
   PaperTextarea,
@@ -42,7 +49,7 @@ import {
 } from "@/paper-ui/core";
 import { UploadZone } from "../components/UploadZone";
 import { api } from "../lib/api";
-import type { PyqQuestion, PyqTopicFreq } from "../lib/api";
+import type { PaperAuditResult, PyqAnalysis as PyqAnalysisData, PyqQuestion, PyqTopicFreq } from "../lib/api";
 import type { Course } from "../lib/types";
 import { usePyqStore } from "../stores/usePyqStore";
 import { useExamStore } from "../stores/useExamStore";
@@ -92,6 +99,7 @@ export function PyqAnalysis() {
   const syncToKG = usePyqStore((s) => s.syncToKG);
 
   const [courses, setCourses] = useState<Course[]>([]);
+  const [activeSubTab, setActiveSubTab] = useState<"overview" | "coverage" | "bloom">("overview");
 
   useEffect(() => {
     let active = true;
@@ -229,6 +237,7 @@ export function PyqAnalysis() {
             onUploadFile={handleUploadFile}
             onBatchComplete={handleBatchComplete}
             multiple={false}
+            showDocTypeSelector={false}
             label="Upload previous year question papers"
             description="PDF, Markdown or plain text — we'll extract questions, topics, and patterns."
           />
@@ -241,34 +250,57 @@ export function PyqAnalysis() {
         )}
 
         {hasData && (
-          <div className="pt-5 space-y-8">
-            <SummaryCards a={analysis!} />
-            <div className="grid gap-6 lg:grid-cols-2">
-              <TopicFrequency
-                rows={analysis!.topicFrequency}
-                onOpen={(t) => setField("selectedTopic", t)}
-                onQuiz={genQuiz}
-                onNotes={genRevision}
-                onFlashcards={genFlashcards}
-              />
-              <QuestionPatterns />
-            </div>
-            <div className="grid gap-6 lg:grid-cols-2">
-              <YearTimeline trends={analysis!.yearTrends} />
-              <DifficultyDistribution dist={analysis!.difficulty} />
-            </div>
-            <div className="grid gap-6 lg:grid-cols-2">
-              <MarksDistribution dist={analysis!.marksDistribution} />
-              <DifferenceSuggestions />
-            </div>
-            <RevisionRisk
-              onExam={seedExam}
-              onNotes={genRevision}
-              onFlashcards={genFlashcards}
+          <div className="pt-5 space-y-6">
+            <Tabs
+              items={[
+                { key: "overview", label: "Overview & Topics" },
+                { key: "coverage", label: "Syllabus & CO Coverage" },
+                { key: "bloom", label: "Bloom & Repeats" },
+              ]}
+              active={activeSubTab}
+              onChange={(k) => setActiveSubTab(k as typeof activeSubTab)}
+              markerColor={ACCENT}
             />
-            <ExamReadiness a={analysis!} />
-            <QuestionExplorer />
-            <PaperList papers={papers} />
+
+            {activeSubTab === "overview" && (
+              <div className="space-y-8">
+                <SummaryCards a={analysis!} />
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <TopicFrequency
+                    rows={analysis!.topicFrequency}
+                    onOpen={(t) => setField("selectedTopic", t)}
+                    onQuiz={genQuiz}
+                    onNotes={genRevision}
+                    onFlashcards={genFlashcards}
+                  />
+                  <QuestionPatterns />
+                </div>
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <YearTimeline trends={analysis!.yearTrends} />
+                  <DifficultyDistribution dist={analysis!.difficulty} />
+                </div>
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <MarksDistribution dist={analysis!.marksDistribution} />
+                  <DifferenceSuggestions />
+                </div>
+                <RevisionRisk
+                  onExam={seedExam}
+                  onNotes={genRevision}
+                  onFlashcards={genFlashcards}
+                />
+                <ExamReadiness a={analysis!} />
+                <QuestionExplorer />
+                <PaperList papers={papers} onAuditDone={() => refresh()} />
+              </div>
+            )}
+
+            {activeSubTab === "coverage" && (
+              <SyllabusCoCoverageTab analysis={analysis!} />
+            )}
+
+            {activeSubTab === "bloom" && (
+              <BloomAndRepeatsTab analysis={analysis!} />
+            )}
           </div>
         )}
 
@@ -912,6 +944,20 @@ function QuestionCard({ q }: { q: PyqQuestion }) {
         <PaperBadge>{q.type.replace(/_/g, " ")}</PaperBadge>
         {q.marks != null && <PaperBadge>{q.marks} marks</PaperBadge>}
         {q.year != null && <PaperBadge>{q.year}</PaperBadge>}
+        {(q.predictedBloom || q.declaredBloom) && (
+          <PaperBadge tone="lavender">
+            {q.predictedBloom || q.declaredBloom}
+          </PaperBadge>
+        )}
+        {q.declaredCo && (
+          <PaperBadge tone="ochre">{q.declaredCo}</PaperBadge>
+        )}
+        {q.unitId != null && (
+          <PaperBadge tone="sky">Unit {q.unitId}</PaperBadge>
+        )}
+        {q.syllabusStatus === "out_of_syllabus" && (
+          <PaperBadge tone="brick">Out of Syllabus</PaperBadge>
+        )}
       </div>
     </PaperPanel>
   );
@@ -1045,50 +1091,336 @@ function FilterSelect({
 
 function PaperList({
   papers,
+  onAuditDone,
 }: {
   papers: ReturnType<typeof usePyqStore.getState>["papers"];
+  onAuditDone?: () => void;
 }) {
   const deletePaper = usePyqStore((s) => s.deletePaper);
+  const [auditingId, setAuditingId] = useState<number | null>(null);
+  const [auditResults, setAuditResults] = useState<Record<number, PaperAuditResult>>({});
+
   if (papers.length === 0) return null;
+
+  const handleAudit = async (paperId: number) => {
+    setAuditingId(paperId);
+    try {
+      const res = await api.auditPyqPaper(paperId);
+      setAuditResults((prev) => ({ ...prev, [paperId]: res }));
+      const crit = Number(res.summary?.critical_count ?? 0);
+      const warn = Number(res.summary?.warning_count ?? 0);
+      if (crit > 0) {
+        toast.warning(`Audit complete: ${crit} critical, ${warn} warnings`);
+      } else {
+        toast.success(`Audit complete: ${res.findings.length} findings`);
+      }
+      onAuditDone?.();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to audit paper");
+    } finally {
+      setAuditingId(null);
+    }
+  };
+
+  const criticalEntries = Object.entries(auditResults).filter(
+    ([, res]) => Number(res.summary?.critical_count ?? 0) > 0,
+  );
+
   return (
-    <PaperCard className="rounded-2xl border border-border bg-card p-5">
-      <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+    <PaperCard className="rounded-2xl border border-border bg-card p-5 space-y-3">
+      <h3 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
         Analyzed Papers
       </h3>
-      <div className="space-y-2">
-        {papers.map((p) => (
-  <PaperPanel
-    key={p.id}
-    className="rounded-lg border border-border"
-  >
-    <div className="flex items-center justify-between p-3">
-      <div className="flex items-center gap-2">
-        <FileText className="size-4 shrink-0 text-muted-foreground" />
 
-        <div className="min-w-0">
-          <div className="truncate text-sm font-medium">
-            {p.title}
-          </div>
-
-          <div className="text-xs text-muted-foreground">
-            {p.year ? `${p.year} · ` : ""}
-            {p.questionCount} questions · {p.createdAt}
+      {criticalEntries.length > 0 && (
+        <div className="rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger flex items-start gap-2.5">
+          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+          <div>
+            <div className="font-semibold">Critical OR-CO / Syllabus Coverage Alert</div>
+            <p className="text-xs opacity-90">
+              {criticalEntries.length} audited paper{criticalEntries.length > 1 ? "s have" : " has"} critical OR-pair CO mismatches or out-of-syllabus issues.
+            </p>
           </div>
         </div>
-      </div>
+      )}
 
-      <GhostButton
-        size="sm"
-        className="ml-3 shrink-0"
-        onClick={() => deletePaper(p.id)}
-      >
-        <Trash2 className="size-4" />
-      </GhostButton>
-    </div>
-  </PaperPanel>
-))}
+      <div className="space-y-2">
+        {papers.map((p) => {
+          const audit = auditResults[p.id];
+          const isAuditing = auditingId === p.id;
+          return (
+            <PaperPanel
+              key={p.id}
+              className="rounded-lg border border-border"
+            >
+              <div className="flex items-center justify-between p-3 gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <FileText className="size-4 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium">
+                      {p.title}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      {p.year ? `${p.year} · ` : ""}
+                      {p.questionCount} questions · {p.createdAt}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {audit && (
+                    <PaperBadge
+                      tone={Number(audit.summary?.critical_count ?? 0) > 0 ? "brick" : "sage"}
+                    >
+                      {audit.findings.length} findings
+                    </PaperBadge>
+                  )}
+                  <GhostButton
+                    size="sm"
+                    onClick={() => handleAudit(p.id)}
+                    disabled={isAuditing}
+                  >
+                    {isAuditing ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="size-3.5" />
+                    )}
+                    {isAuditing ? "Auditing…" : "Audit"}
+                  </GhostButton>
+                  <GhostButton
+                    size="sm"
+                    onClick={() => deletePaper(p.id)}
+                  >
+                    <Trash2 className="size-4" />
+                  </GhostButton>
+                </div>
+              </div>
+              {audit && audit.findings.length > 0 && (
+                <div className="border-t border-border/60 bg-paper-panel/40 px-3 py-2 space-y-1">
+                  {audit.findings.slice(0, 5).map((f, idx) => (
+                    <div key={idx} className="text-xs flex items-start gap-2">
+                      <span
+                        className={`font-semibold uppercase ${
+                          f.severity === "critical" ? "text-danger" : "text-warning"
+                        }`}
+                      >
+                        [{f.severity ?? "info"}]
+                      </span>
+                      <span className="text-ink-muted">{f.message}</span>
+                    </div>
+                  ))}
+                  {audit.findings.length > 5 && (
+                    <div className="text-[11px] text-ink-muted">
+                      +{audit.findings.length - 5} more findings
+                    </div>
+                  )}
+                </div>
+              )}
+            </PaperPanel>
+          );
+        })}
       </div>
     </PaperCard>
+  );
+}
+
+/* ---------------- Syllabus & CO Coverage Tab ---------------- */
+
+function SyllabusCoCoverageTab({ analysis }: { analysis: PyqAnalysisData }) {
+  const units = analysis.unitCoverage ?? [];
+  const cos = analysis.coCoverage ?? [];
+  const maxUnitQ = Math.max(1, ...units.map((u) => u.questions));
+  const maxCoQ = Math.max(1, ...cos.map((c) => c.questions));
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <PaperCard className="rounded-2xl border border-border bg-card p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold uppercase tracking-wider text-violet/80">
+            Syllabus Unit Coverage
+          </h3>
+          <PaperBadge tone="ink">{units.length} units</PaperBadge>
+        </div>
+        {units.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No syllabus units uploaded for this course yet. Upload a syllabus in the course&apos;s Syllabus &amp; COs tab.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {units.map((u) => {
+              const zero = u.questions === 0;
+              const pct = Math.round((u.questions / maxUnitQ) * 100);
+              return (
+                <div
+                  key={u.unitNumber}
+                  className={`rounded-lg border p-3 ${
+                    zero ? "border-warning/60 bg-warning/5" : "border-border"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-sm">
+                    <span className="font-medium truncate">
+                      Unit {u.unitNumber}: {u.title}
+                    </span>
+                    <PaperBadge tone={zero ? "ochre" : "sage"}>
+                      {u.questions} {u.questions === 1 ? "question" : "questions"}
+                    </PaperBadge>
+                  </div>
+                  <div className="mt-2">
+                    <SketchProgress
+                      value={zero ? 0 : Math.max(6, pct)}
+                      height={14}
+                      color={zero ? "#b07a2e" : "#4f4d7a"}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </PaperCard>
+
+      <PaperCard className="rounded-2xl border border-border bg-card p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold uppercase tracking-wider text-violet/80">
+            Course Outcome (CO) Coverage
+          </h3>
+          <PaperBadge tone="ink">{cos.length} COs</PaperBadge>
+        </div>
+        {cos.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No course outcomes defined yet. Add them in the course&apos;s Syllabus &amp; COs tab.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {cos.map((co) => {
+              const pct = Math.round((co.questions / maxCoQ) * 100);
+              return (
+                <div key={co.code} className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-sm">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-ink">{co.code}</span>
+                      {co.description && (
+                        <span className="ml-2 text-xs text-muted-foreground truncate">
+                          {co.description}
+                        </span>
+                      )}
+                    </div>
+                    <span className="shrink-0 text-xs font-medium text-ink-muted">
+                      {co.questions} Qs
+                    </span>
+                  </div>
+                  <SketchProgress
+                    value={co.questions === 0 ? 0 : Math.max(6, pct)}
+                    height={14}
+                    color="#3f7a4e"
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </PaperCard>
+    </div>
+  );
+}
+
+/* ---------------- Bloom & Repeats Tab ---------------- */
+
+function BloomAndRepeatsTab({ analysis }: { analysis: PyqAnalysisData }) {
+  const bloom = analysis.bloomDistribution ?? [];
+  const clusters = analysis.repeatClusters ?? [];
+  const maxBloom = Math.max(1, ...bloom.map((b) => b.count));
+  const [openCluster, setOpenCluster] = useState<number | null>(0);
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <PaperCard className="rounded-2xl border border-border bg-card p-5 space-y-4">
+        <h3 className="text-sm font-semibold uppercase tracking-wider text-violet/80">
+          Bloom&apos;s Taxonomy Distribution (BL1–BL6)
+        </h3>
+        {bloom.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Run an Audit on a paper to classify questions across BL1–BL6.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {bloom.map((b) => {
+              const pct = Math.round((b.count / maxBloom) * 100);
+              return (
+                <div key={b.level} className="flex items-center gap-3 text-sm">
+                  <span className="w-10 font-architect font-semibold text-ink">
+                    {b.level}
+                  </span>
+                  <div className="flex-1">
+                    <SketchProgress
+                      value={b.count === 0 ? 0 : Math.max(5, pct)}
+                      height={14}
+                      color="#4f4d7a"
+                    />
+                  </div>
+                  <span className="w-10 text-right text-xs text-muted-foreground">
+                    {b.count}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </PaperCard>
+
+      <PaperCard className="rounded-2xl border border-border bg-card p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold uppercase tracking-wider text-violet/80">
+            Repeated Question Clusters
+          </h3>
+          <PaperBadge tone="ink">{clusters.length} clusters</PaperBadge>
+        </div>
+        {clusters.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No repeated question clusters detected yet.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {clusters.map((c, idx) => {
+              const isOpen = openCluster === idx;
+              return (
+                <PaperPanel key={idx} className="rounded-lg border border-border overflow-hidden">
+                  <GhostButton
+                    type="button"
+                    onClick={() => setOpenCluster(isOpen ? null : idx)}
+                    className="flex h-auto w-full items-center justify-between gap-2 px-3 py-2.5 text-left"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {isOpen ? (
+                        <ChevronDown className="size-4 shrink-0 text-ink-muted" />
+                      ) : (
+                        <ChevronRight className="size-4 shrink-0 text-ink-muted" />
+                      )}
+                      <Repeat className="size-3.5 shrink-0 text-violet" />
+                      <span className="text-sm font-medium truncate">
+                        Asked {c.count} times
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1 shrink-0">
+                      {c.years.map((y) => (
+                        <Pill key={y} tone="ink">
+                          {y}
+                        </Pill>
+                      ))}
+                    </div>
+                  </GhostButton>
+                  {isOpen && (
+                    <div className="border-t border-border/60 bg-paper-panel/40 px-3 py-2.5 text-xs text-ink-muted">
+                      {c.representative}
+                    </div>
+                  )}
+                </PaperPanel>
+              );
+            })}
+          </div>
+        )}
+      </PaperCard>
+    </div>
   );
 }
 

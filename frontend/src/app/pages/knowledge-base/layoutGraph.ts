@@ -30,6 +30,15 @@ const prereqEdgeBase = {
   labelBgBorderRadius: 3,
 };
 
+const academicEdgeBase = {
+  type: "smoothstep" as const,
+  style: { stroke: "#6366f1", strokeWidth: 1.5, strokeDasharray: "5 3" },
+  labelStyle: { fontSize: 9, fill: "#4f46e5", fontFamily: "Inter, sans-serif" },
+  labelBgStyle: { fill: "#eef2ff", fillOpacity: 0.9 },
+  labelBgPadding: [3, 2] as [number, number],
+  labelBgBorderRadius: 3,
+};
+
 const SIZE_WEIGHT: Record<ConceptData["size"], number> = {
   large: 3,
   medium: 2,
@@ -56,6 +65,7 @@ export function layoutGraph(graph: KGGraph): {
         masteryScore: n.masteryScore ?? 0,
         importance: n.importance ?? 0.5,
         artifactCounts: n.artifactCounts ?? { flashcards: 0, whiteboards: 0, revisions: 0, packages: 0 },
+        nodeType: n.nodeType ?? "concept",
       } as ConceptData,
       x: CENTER.x + (Math.random() - 0.5) * 100,
       y: CENTER.y + (Math.random() - 0.5) * 100,
@@ -99,12 +109,16 @@ export function layoutGraph(graph: KGGraph): {
 
   const edges: Edge[] = simLinks.map((e: any) => {
     const isPrereq = e.edgeType === "prerequisite";
+    const isAcademic =
+      e.edgeType === "belongs_to_unit" ||
+      e.edgeType === "maps_to_co" ||
+      e.edgeType === "asked_in";
     return {
       id: e.id,
       source: e.source.id,
       target: e.target.id,
       label: e.label,
-      ...(isPrereq ? prereqEdgeBase : semanticEdgeBase),
+      ...(isPrereq ? prereqEdgeBase : isAcademic ? academicEdgeBase : semanticEdgeBase),
     };
   });
 

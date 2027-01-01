@@ -36,6 +36,7 @@ import { PaperButton, GhostButton } from "@/paper-ui/components/buttons";
 import { fmtDate } from "./helpers";
 import { OverviewTab } from "./OverviewTab";
 import { DocumentsTab } from "./DocumentsTab";
+import { SyllabusTab } from "./SyllabusTab";
 import { ArtifactsTab } from "./ArtifactsTab";
 import { SettingsTab } from "./SettingsTab";
 
@@ -340,9 +341,13 @@ export function CourseWorkspace({
         {/* Tabs */}
         <Tabs
           className="mt-3"
-          items={["overview", "documents", "artifacts", "settings"].map(
-            (t) => ({ key: t, label: t.charAt(0).toUpperCase() + t.slice(1) }),
-          )}
+          items={[
+            { key: "overview", label: "Overview" },
+            { key: "documents", label: "Documents" },
+            { key: "syllabus", label: "Syllabus & COs" },
+            { key: "artifacts", label: "Artifacts" },
+            { key: "settings", label: "Settings" },
+          ]}
           active={activeTab}
           onChange={(key) => setActiveTab(key as typeof activeTab)}
           markerColor="#4f4d7a"
@@ -366,6 +371,9 @@ export function CourseWorkspace({
             onDelete={(id) => setDeletingDocId(id)}
             navigate={navigate}
           />
+        )}
+        {activeTab === "syllabus" && (
+          <SyllabusTab courseName={course.name} />
         )}
         {activeTab === "artifacts" && (
           <ArtifactsTab

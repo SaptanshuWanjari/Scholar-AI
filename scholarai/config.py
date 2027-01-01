@@ -125,6 +125,13 @@ class FeaturesConfig(BaseModel):
     cloud_providers_enabled: bool = False
 
 
+class Neo4jConfig(BaseModel):
+    enabled: bool = False
+    uri: str = "bolt://localhost:7687"
+    user: str = "neo4j"
+    password: str = ""
+
+
 class JobsConfig(BaseModel):
     backend: Literal["python", "rust"] = "rust"
     max_attempts: int = 3
@@ -145,6 +152,7 @@ class Settings(BaseModel):
     jobs: JobsConfig = Field(default_factory=JobsConfig)
     paths: PathsConfig = Field(default_factory=PathsConfig)
     features: FeaturesConfig = Field(default_factory=FeaturesConfig)
+    neo4j: Neo4jConfig = Field(default_factory=Neo4jConfig)
 
     @property
     def db_path(self) -> Path:

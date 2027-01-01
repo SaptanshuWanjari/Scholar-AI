@@ -1,6 +1,8 @@
 import type { DocumentItem, Source } from "../types";
 import { request, json } from "./client";
 
+export type DocumentType = "study_material" | "syllabus" | "course_outcomes";
+
 export interface PaginatedSourcesOut {
   sources: Source[];
   total: number;
@@ -22,10 +24,16 @@ export const documentsApi = {
     const qs = p.toString();
     return request<DocumentItem[]>(`/api/documents${qs ? `?${qs}` : ""}`);
   },
-  uploadDocument(file: File, course?: string, idempotencyKey?: string): Promise<DocumentItem> {
+  uploadDocument(
+    file: File,
+    course?: string,
+    idempotencyKey?: string,
+    docType: DocumentType = "study_material",
+  ): Promise<DocumentItem> {
     const fd = new FormData();
     fd.append("file", file);
     if (course) fd.append("course", course);
+    fd.append("doc_type", docType);
     const headers: Record<string, string> | undefined = idempotencyKey
       ? { "Idempotency-Key": idempotencyKey }
       : undefined;

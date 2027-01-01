@@ -245,6 +245,86 @@ fn plan_job_startup_recovery(
         .collect())
 }
 
+type GraphNodeTuple = (String, String, f64);
+type GraphEdgeTuple = (String, String, String, f64);
+
+/// Query an N-hop subgraph in Rust, releasing the GIL.
+#[pyfunction]
+#[pyo3(signature = (nodes, edges, center_id=None, max_depth=2, allowed_types=vec![]))]
+fn query_subgraph(
+    py: Python<'_>,
+    nodes: Vec<GraphNodeTuple>,
+    edges: Vec<GraphEdgeTuple>,
+    center_id: Option<String>,
+    max_depth: usize,
+    allowed_types: Vec<String>,
+) -> PyResult<(Vec<String>, Vec<usize>)> {
+    let g_nodes: Vec<scholar_graph::GraphNodeInput> = nodes
+        .into_iter()
+        .map(|(id, node_type, weight)| scholar_graph::GraphNodeInput {
+            id,
+            node_type,
+            weight,
+        })
+        .collect();
+    let g_edges: Vec<scholar_graph::GraphEdgeInput> = edges
+        .into_iter()
+        .map(
+            |(source, target, edge_type, confidence)| scholar_graph::GraphEdgeInput {
+                source,
+                target,
+                edge_type,
+                confidence,
+            },
+        )
+        .collect();
+    let res = py
+        .detach(|| {
+            scholar_graph::query_subgraph(
+                &g_nodes,
+                &g_edges,
+                center_id.as_deref(),
+                max_depth,
+                &allowed_types,
+            )
+        })
+        .map_err(to_py_err)?;
+    Ok((res.node_ids, res.edge_indices))
+}
+
+/// Compute PageRank centrality over a knowledge graph in Rust.
+#[pyfunction]
+#[pyo3(signature = (nodes, edges, damping=0.85, iterations=20))]
+fn compute_pagerank(
+    py: Python<'_>,
+    nodes: Vec<GraphNodeTuple>,
+    edges: Vec<GraphEdgeTuple>,
+    damping: f64,
+    iterations: usize,
+) -> PyResult<Vec<(String, f64)>> {
+    let g_nodes: Vec<scholar_graph::GraphNodeInput> = nodes
+        .into_iter()
+        .map(|(id, node_type, weight)| scholar_graph::GraphNodeInput {
+            id,
+            node_type,
+            weight,
+        })
+        .collect();
+    let g_edges: Vec<scholar_graph::GraphEdgeInput> = edges
+        .into_iter()
+        .map(
+            |(source, target, edge_type, confidence)| scholar_graph::GraphEdgeInput {
+                source,
+                target,
+                edge_type,
+                confidence,
+            },
+        )
+        .collect();
+    py.detach(|| scholar_graph::compute_pagerank(&g_nodes, &g_edges, damping, iterations))
+        .map_err(to_py_err)
+}
+
 /// Native Python extension module `scholar_rust`.
 #[pymodule]
 fn scholar_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -263,5 +343,7 @@ fn scholar_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(decide_idempotency, m)?)?;
     m.add_function(wrap_pyfunction!(evaluate_job_failure, m)?)?;
     m.add_function(wrap_pyfunction!(plan_job_startup_recovery, m)?)?;
+    m.add_function(wrap_pyfunction!(query_subgraph, m)?)?;
+    m.add_function(wrap_pyfunction!(compute_pagerank, m)?)?;
     Ok(())
 }

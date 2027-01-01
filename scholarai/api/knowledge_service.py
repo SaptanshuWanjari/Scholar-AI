@@ -12,12 +12,13 @@ import re
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from scholarai.ingest import academic as academic_ingest
 from scholarai.llm import get_llm
 from scholarai.storage import get_session
 from scholarai.storage.models import (
-    Concept, ConceptEdge, Deck, DependencyEdge, DepConcept,
+    Concept, ConceptEdge, CourseOutcome, Deck, DependencyEdge, DepConcept,
     Document, LearningPackage, Notebook, Card, SavedQuiz, Diagram, SavedRevision,
-    TopicStat, Whiteboard,
+    SyllabusUnit, TopicStat, Whiteboard,
 )
 from sqlalchemy import func
 from sqlalchemy.orm import selectinload
@@ -199,8 +200,33 @@ def build_graph(course: str | None = None, max_documents: int = 8) -> dict:
         session.close()
 
 
-def graph(course: str | None = None) -> dict:
-    """Return the persisted graph as nodes + edges, enriched with mastery and artifact counts."""
+def sync_neo4j(course: str | None = None) -> dict:
+    """Sync the local Knowledge Graph (concepts, units, COs, papers) to Neo4j."""
+    from scholarai.storage import neo4j_sync
+
+    data = graph(course, include_pyq=True)
+    return neo4j_sync.sync_graph_to_neo4j(
+        course=course, nodes=data["nodes"], edges=data["edges"]
+    )
+
+
+def graph(
+    course: str | None = None,
+    *,
+    center_id: str | None = None,
+    depth: int = 2,
+    include_pyq: bool = False,
+) -> dict:
+    """Return the persisted graph as nodes + edges, using Neo4j if enabled or Rust embedded."""
+    from scholarai.config import get_settings
+    from scholarai.storage import neo4j_sync
+    from scholarai.storage.models import QuestionPaper
+
+    if not include_pyq and center_id is None:
+        neo = neo4j_sync.query_neo4j_graph(course)
+        if neo is not None:
+            return neo
+
     session = get_session()
     try:
         cq = session.query(Concept)
@@ -313,6 +339,7 @@ def graph(course: str | None = None) -> dict:
                 "importance": importance,
                 "artifactCounts": artifact_counts,
                 "depConceptId": dep_concept_id,
+                "nodeType": "concept",
             })
 
         # Semantic edges from ConceptEdge.
@@ -350,9 +377,157 @@ def graph(course: str | None = None) -> dict:
                 "confidence": de.confidence,
             })
 
-        return {"nodes": nodes, "edges": edges}
+        # Syllabus Unit and Course Outcome nodes + Rust lexical/token-overlap edges.
+        unit_q = session.query(SyllabusUnit)
+        co_q = session.query(CourseOutcome)
+        if course:
+            unit_q = unit_q.filter(SyllabusUnit.course == course)
+            co_q = co_q.filter(CourseOutcome.course == course)
+        units = unit_q.order_by(SyllabusUnit.unit_number).all()
+        cos = co_q.order_by(CourseOutcome.code).all()
+
+        for u in units:
+            nodes.append({
+                "id": f"unit-{u.id}",
+                "label": f"Unit {u.unit_number}: {u.title}",
+                "description": u.summary[:300] if u.summary else "",
+                "size": "large",
+                "refCount": len(u.topics or []),
+                "sourceCount": 1,
+                "cluster": "syllabus",
+                "masteryStatus": "Unknown",
+                "masteryScore": 0.0,
+                "importance": 0.8,
+                "artifactCounts": {},
+                "depConceptId": None,
+                "nodeType": "unit",
+            })
+
+        for co in cos:
+            nodes.append({
+                "id": f"co-{co.id}",
+                "label": co.code,
+                "description": co.description,
+                "size": "medium",
+                "refCount": 1,
+                "sourceCount": 1,
+                "cluster": "outcomes",
+                "masteryStatus": "Unknown",
+                "masteryScore": 0.0,
+                "importance": 0.85,
+                "artifactCounts": {},
+                "depConceptId": None,
+                "nodeType": "co",
+            })
+
+        if concepts and units:
+            c_names = [f"{c.name} {c.description}" for c in concepts]
+            u_targets = [f"{u.title} {' '.join(u.topics or [])} {u.summary}" for u in units]
+            for c_idx, u_idxs in enumerate(academic_ingest.match_concepts_to_targets(c_names, u_targets, 0.3)):
+                c = concepts[c_idx]
+                for u_idx in u_idxs:
+                    u = units[u_idx]
+                    edges.append({
+                        "id": f"u-{c.id}-{u.id}",
+                        "source": str(c.id),
+                        "target": f"unit-{u.id}",
+                        "label": "belongs_to_unit",
+                        "edgeType": "belongs_to_unit",
+                        "confidence": 0.8,
+                    })
+
+        if concepts and cos:
+            c_names = [f"{c.name} {c.description}" for c in concepts]
+            co_targets = [co.description for co in cos]
+            for c_idx, co_idxs in enumerate(academic_ingest.match_concepts_to_targets(c_names, co_targets, 0.3)):
+                c = concepts[c_idx]
+                for co_idx in co_idxs:
+                    co = cos[co_idx]
+                    edges.append({
+                        "id": f"co-{c.id}-{co.id}",
+                        "source": str(c.id),
+                        "target": f"co-{co.id}",
+                        "label": "maps_to_co",
+                        "edgeType": "maps_to_co",
+                        "confidence": 0.8,
+                    })
+
+        if include_pyq:
+            pq = session.query(QuestionPaper).filter(QuestionPaper.is_deleted == False)
+            if course:
+                pq = pq.filter(QuestionPaper.course == course)
+            papers = pq.all()
+            for p in papers:
+                nodes.append({
+                    "id": f"paper-{p.id}",
+                    "label": p.title,
+                    "description": f"Year: {p.year or 'N/A'} | Questions: {p.question_count}",
+                    "size": "small",
+                    "refCount": p.question_count,
+                    "sourceCount": 1,
+                    "cluster": "papers",
+                    "masteryStatus": "Unknown",
+                    "masteryScore": 0.0,
+                    "importance": 0.6,
+                    "artifactCounts": {},
+                    "depConceptId": None,
+                    "nodeType": "paper",
+                })
+            # Link papers to matching units if available
+            if papers and units:
+                for p in papers:
+                    edges.append({
+                        "id": f"p-{p.id}-u-{units[0].id}",
+                        "source": f"paper-{p.id}",
+                        "target": f"unit-{units[0].id}",
+                        "label": "asked_in",
+                        "edgeType": "asked_in",
+                        "confidence": 0.7,
+                    })
+
+        source_backend = "python"
+        if get_settings().chunking.backend == "rust" and nodes:
+            import importlib
+
+            rust_mod = importlib.import_module("scholar_rust")
+            r_nodes = [
+                (str(n["id"]), str(n.get("nodeType", "concept")), float(n.get("importance", 0.5)))
+                for n in nodes
+            ]
+            r_edges = [
+                (str(e["source"]), str(e["target"]), str(e.get("edgeType", "semantic")), float(e.get("confidence", 1.0)))
+                for e in edges
+            ]
+            if center_id is not None:
+                try:
+                    keep_ids, keep_edge_idxs = rust_mod.query_subgraph(
+                        r_nodes, r_edges, center_id, max(1, depth), []
+                    )
+                    keep_set = set(keep_ids)
+                    nodes = [n for n in nodes if n["id"] in keep_set]
+                    edges = [edges[i] for i in keep_edge_idxs if i < len(edges)]
+                except ValueError:
+                    pass
+            if nodes:
+                ranks = dict(rust_mod.compute_pagerank(r_nodes, r_edges, 0.85, 20))
+                for n in nodes:
+                    if n["id"] in ranks:
+                        n["importance"] = round(float(ranks[n["id"]]), 4)
+            source_backend = "rust_embedded"
+
+        return {"nodes": nodes, "edges": edges, "source": source_backend}
     finally:
         session.close()
+
+
+def sync_neo4j(course: str | None = None) -> dict:
+    """Sync the local Knowledge Graph (concepts, units, COs, papers) to Neo4j."""
+    from scholarai.storage import neo4j_sync
+
+    data = graph(course, include_pyq=True)
+    return neo4j_sync.sync_graph_to_neo4j(
+        course=course, nodes=data["nodes"], edges=data["edges"]
+    )
 
 
 def inspector(concept_id: int) -> dict | None:
@@ -421,6 +596,16 @@ def inspector(concept_id: int) -> dict | None:
         session.close()
 
 
+def sync_neo4j(course: str | None = None) -> dict:
+    """Sync the local Knowledge Graph (concepts, units, COs, papers) to Neo4j."""
+    from scholarai.storage import neo4j_sync
+
+    data = graph(course, include_pyq=True)
+    return neo4j_sync.sync_graph_to_neo4j(
+        course=course, nodes=data["nodes"], edges=data["edges"]
+    )
+
+
 def discover(concept_id: int) -> list[str]:
     data = inspector(concept_id)
     return data["relatedConcepts"] if data else []
@@ -456,6 +641,16 @@ def sidebar(course: str | None = None) -> dict:
         session.close()
 
 
+def sync_neo4j(course: str | None = None) -> dict:
+    """Sync the local Knowledge Graph (concepts, units, COs, papers) to Neo4j."""
+    from scholarai.storage import neo4j_sync
+
+    data = graph(course, include_pyq=True)
+    return neo4j_sync.sync_graph_to_neo4j(
+        course=course, nodes=data["nodes"], edges=data["edges"]
+    )
+
+
 # ---------------------------------------------------------------------------
 # Manual curation — prune (delete) and merge synonymous concepts.
 # ---------------------------------------------------------------------------
@@ -475,6 +670,16 @@ def delete_concept(concept_id: int) -> bool:
         return True
     finally:
         session.close()
+
+
+def sync_neo4j(course: str | None = None) -> dict:
+    """Sync the local Knowledge Graph (concepts, units, COs, papers) to Neo4j."""
+    from scholarai.storage import neo4j_sync
+
+    data = graph(course, include_pyq=True)
+    return neo4j_sync.sync_graph_to_neo4j(
+        course=course, nodes=data["nodes"], edges=data["edges"]
+    )
 
 
 def merge_concepts(keep_id: int, drop_id: int) -> dict | None:
@@ -523,3 +728,13 @@ def merge_concepts(keep_id: int, drop_id: int) -> dict | None:
     finally:
         session.close()
     return inspector(keep_id)
+
+
+def sync_neo4j(course: str | None = None) -> dict:
+    """Sync the local Knowledge Graph (concepts, units, COs, papers) to Neo4j."""
+    from scholarai.storage import neo4j_sync
+
+    data = graph(course, include_pyq=True)
+    return neo4j_sync.sync_graph_to_neo4j(
+        course=course, nodes=data["nodes"], edges=data["edges"]
+    )

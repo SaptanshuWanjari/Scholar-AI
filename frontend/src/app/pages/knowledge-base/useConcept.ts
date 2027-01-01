@@ -2,12 +2,18 @@ import { useEffect, useState } from "react";
 import { toast } from "@/app/lib/toast";
 import { api, type ConceptInspector } from "../../lib/api";
 
-export function useConcept(conceptId: string) {
+export function useConcept(conceptId: string | null) {
   const [concept, setConcept] = useState<ConceptInspector | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
+    if (!conceptId) {
+      setConcept(null);
+      setLoading(false);
+      setError(null);
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     setConcept(null);

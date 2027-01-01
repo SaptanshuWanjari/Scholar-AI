@@ -863,6 +863,7 @@ class KGEdge(BaseModel):
 class KGGraphOut(BaseModel):
     nodes: list[KGNode] = []
     edges: list[KGEdge] = []
+    source: str = "rust_embedded"
 
 
 class ConceptMergeRequest(BaseModel):

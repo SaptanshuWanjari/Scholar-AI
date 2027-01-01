@@ -21,6 +21,7 @@ from scholarai.api import pyq_service
 from scholarai.api.activity_service import record_activity
 from scholarai.api.schemas import (
     PYQSyncKGResult,
+    PaperAuditOut,
     PyqAnalysisOut,
     PyqDifferenceSuggestion,
     PyqPaperOut,
@@ -180,6 +181,13 @@ def list_questions(
                 type=r.qtype,
                 marks=r.marks,
                 year=r.year,
+                unitId=r.unit_id,
+                declaredCo=r.declared_co,
+                declaredBloom=r.declared_bloom,
+                predictedBloom=r.predicted_bloom,
+                bloomStatus=r.bloom_status,
+                coStatus=r.co_status,
+                syllabusStatus=r.syllabus_status,
             )
             for r in rows
         ]
@@ -223,6 +231,22 @@ async def sync_knowledge_graph(course: str) -> PYQSyncKGResult:
         raise HTTPException(status_code=400, detail="course is required")
     result = await run_in_threadpool(pyq_service.sync_topics_to_dep_concepts, course)
     return PYQSyncKGResult(**result)
+
+
+@router.post("/papers/{paper_id}/audit", response_model=PaperAuditOut)
+async def audit_paper(paper_id: int) -> PaperAuditOut:
+    """Run the LangGraph Syllabus + CO + Bloom audit workflow on ``paper_id``."""
+    from scholarai.rag.paper_audit_graph import run_paper_audit
+
+    try:
+        result = await run_in_threadpool(run_paper_audit, paper_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return PaperAuditOut(
+        summary=result.get("summary", {}),
+        findings=result.get("findings", []),
+        stageStatuses=result.get("stage_statuses", []),
+    )
 
 
 @router.delete("/questions/{question_id}", status_code=204)

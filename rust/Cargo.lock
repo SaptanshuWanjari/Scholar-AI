@@ -717,6 +717,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "scholar-graph"
+version = "0.1.0"
+dependencies = [
+ "scholar-core",
+]
+
+[[package]]
 name = "scholar-jobs"
 version = "0.1.0"
 dependencies = [
@@ -729,6 +736,7 @@ version = "0.1.0"
 dependencies = [
  "pyo3",
  "scholar-core",
+ "scholar-graph",
  "scholar-jobs",
  "scholar-retrieval",
  "scholar-text",

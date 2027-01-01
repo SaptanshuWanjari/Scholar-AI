@@ -24,6 +24,7 @@ import { useKnowledgeBaseStore } from "../../stores/useKnowledgeBaseStore";
 import {
   PaperButton,
   IconButton,
+  ToggleButton,
 } from "@paper-ui/components/buttons";
 import { PaperInput } from "@paper-ui/components/inputs";
 import { PaperCheckbox } from "@paper-ui/components/inputs";
@@ -31,7 +32,7 @@ import { PaperSlider } from "@paper-ui/components/inputs";
 import { ScrollArea } from "@paper-ui/components/layout";
 import { PaperBadge, Pill } from "@paper-ui/components/badges";
 import { PaperDrawer } from "@paper-ui/components/dialogs";
-import { SectionLabel } from "@paper-ui/core";
+import { SectionLabel, PaperPanel } from "@paper-ui/core";
 import type { Course } from "../../lib/types";
 import { GraphLoading } from "./GraphLoading";
 import { GraphEmpty } from "./GraphEmpty";
@@ -126,6 +127,15 @@ export function KnowledgeBase() {
     nodes: Node<ConceptData>[];
     edges: Edge[];
   } | null>(null);
+  const [graphSource, setGraphSource] = useState<string>("rust_embedded");
+  const [layerFilters, setLayerFilters] = useState<string[]>([
+    "concept",
+    "unit",
+    "co",
+    "paper",
+  ]);
+  const [depth, setDepth] = useState<1 | 2 | 0>(2);
+  const [syncingNeo4j, setSyncingNeo4j] = useState(false);
   const [loading, setLoading] = useState(true);
   const [building, setBuilding] = useState(false);
   const [courses, setCourses] = useState<Course[]>([]);
@@ -153,20 +163,51 @@ export function KnowledgeBase() {
     [setField],
   );
 
-  const loadGraph = useCallback(async (c: string | null) => {
-    setLoading(true);
+  const loadGraph = useCallback(
+    async (c: string | null) => {
+      setLoading(true);
+      try {
+        const g = await api.getKnowledgeGraph(c, {
+          centerId: depth > 0 ? selectedId : null,
+          depth: depth > 0 ? depth : undefined,
+          includePyq: layerFilters.includes("paper"),
+        });
+        setGraphSource(g.source ?? "rust_embedded");
+        setGraph(layoutGraph(g));
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Failed to load knowledge graph",
+        );
+        setGraph({ nodes: [], edges: [] });
+      } finally {
+        setLoading(false);
+      }
+    },
+    [depth, selectedId, layerFilters],
+  );
+
+  const toggleLayerFilter = (layer: string) => {
+    setLayerFilters((prev) =>
+      prev.includes(layer) ? prev.filter((l) => l !== layer) : [...prev, layer],
+    );
+  };
+
+  const handleSyncNeo4j = async () => {
+    setSyncingNeo4j(true);
     try {
-      const g = await api.getKnowledgeGraph(c);
-      setGraph(layoutGraph(g));
+      const res = await api.syncNeo4jGraph(course);
+      toast.success(
+        `Synced ${res.syncedNodes} nodes and ${res.syncedEdges} edges to Neo4j`,
+      );
+      await loadGraph(course);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to load knowledge graph",
+        err instanceof Error ? err.message : "Neo4j sync failed",
       );
-      setGraph({ nodes: [], edges: [] });
     } finally {
-      setLoading(false);
+      setSyncingNeo4j(false);
     }
-  }, []);
+  };
 
   useEffect(() => {
     loadGraph(course);
@@ -415,6 +456,68 @@ export function KnowledgeBase() {
                 </div>
               )}
             </SideSection>
+
+            {/* Graph Layers */}
+            <SideSection label="Layers" icon={Network}>
+              <div className="space-y-0.5">
+                {[
+                  { key: "concept", label: "Concepts" },
+                  { key: "unit", label: "Syllabus Units" },
+                  { key: "co", label: "Course Outcomes" },
+                  { key: "paper", label: "Past Papers" },
+                ].map((layer) => {
+                  const active = layerFilters.includes(layer.key);
+                  return (
+                    <button
+                      key={layer.key}
+                      type="button"
+                      onClick={() => toggleLayerFilter(layer.key)}
+                      className={cn(
+                        "flex w-full items-center justify-between rounded px-2.5 py-1.5 font-architect text-sm transition-colors",
+                        active
+                          ? "bg-[#e7efe4] text-[#2f5d3a]"
+                          : "text-ink-muted hover:bg-black/5",
+                      )}
+                    >
+                      <span>{layer.label}</span>
+                      <span className="font-kalam text-xs">
+                        {active ? "On" : "Off"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </SideSection>
+
+            {/* Traversal Depth */}
+            <SideSection label="Neighborhood" icon={Compass}>
+              <div className="flex gap-1 px-1">
+                {(
+                  [
+                    { val: 1, label: "1-hop" },
+                    { val: 2, label: "2-hop" },
+                    { val: 0, label: "Full" },
+                  ] as const
+                ).map((d) => {
+                  const active = depth === d.val;
+                  return (
+                    <button
+                      key={d.val}
+                      type="button"
+                      onClick={() => setDepth(d.val)}
+                      className={cn(
+                        "flex-1 rounded px-2 py-1 font-architect text-xs transition-colors",
+                        active
+                          ? "bg-[#e7efe4] text-[#2f5d3a]"
+                          : "text-ink-muted hover:bg-black/5",
+                      )}
+                    >
+                      {d.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </SideSection>
           </ScrollArea>
         </div>
       </motion.aside>
@@ -432,6 +535,24 @@ export function KnowledgeBase() {
 
         {graph && !isEmpty && !loading && (
           <div className="absolute right-3 top-3 z-20 flex items-center gap-2">
+            <PaperBadge tone={graphSource === "neo4j" ? "sage" : "ochre"}>
+              {graphSource === "neo4j" ? "Neo4j" : "Rust Local"}
+            </PaperBadge>
+
+            <PaperButton
+              size="sm"
+              tone="paper"
+              onClick={handleSyncNeo4j}
+              disabled={syncingNeo4j}
+            >
+              {syncingNeo4j ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Network className="size-3.5" />
+              )}
+              {syncingNeo4j ? "Syncing…" : "Sync Neo4j"}
+            </PaperButton>
+
             {useEmbeddingStore.getState().mismatch && (
               <PaperBadge tone="brick" className="gap-1 px-2 py-0.5">
                 <span className="text-[10px]">⚠</span>
@@ -465,15 +586,24 @@ export function KnowledgeBase() {
             searchQuery={searchQuery}
             activeFilters={activeFilters}
             masteryFilters={masteryFilters}
+            layerFilters={layerFilters}
             activeCollection={activeCollection}
             degreeOfSeparation={degreeOfSeparation}
             distances={distances}
             onNodeClick={(id) => {
               const newId = id === selectedId ? null : id;
               setSelectedId(newId);
-              if (newId) setDrawerConceptId(newId);
+              const node = graph?.nodes.find((n) => n.id === newId);
+              if (newId && (node?.data.nodeType ?? "concept") === "concept") {
+                setDrawerConceptId(newId);
+              }
             }}
-            onNodeDoubleClick={(id) => setDrawerConceptId(id)}
+            onNodeDoubleClick={(id) => {
+              const node = graph?.nodes.find((n) => n.id === id);
+              if ((node?.data.nodeType ?? "concept") === "concept") {
+                setDrawerConceptId(id);
+              }
+            }}
             onPaneClick={() => setSelectedId(null)}
           />
         )}

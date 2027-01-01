@@ -56,3 +56,22 @@ def test_routes_registered():
     assert "/api/ask" in paths or "/api/ask/" in paths
     assert "/api/courses" in paths or "/api/courses/" in paths
     assert "/api/documents" in paths or "/api/documents/" in paths
+
+
+def test_frontend_html_no_cache_and_entry_asset_serves():
+    import re
+    from pathlib import Path
+
+    dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    if not dist.exists():
+        return
+
+    app = create_app()
+    with TestClient(app) as client:
+        resp = client.get("/")
+        assert resp.status_code == 200
+        assert "no-cache" in resp.headers.get("cache-control", "")
+        m = re.search(r'src="(/assets/index-[^"]+\.js)"', resp.text)
+        assert m is not None
+        asset_resp = client.get(m.group(1))
+        assert asset_resp.status_code == 200

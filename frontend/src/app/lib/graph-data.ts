@@ -11,6 +11,7 @@ export interface ConceptData extends Record<string, unknown> {
   masteryScore: number;
   importance: number;
   artifactCounts: { flashcards: number; whiteboards: number; revisions: number; packages: number };
+  nodeType?: "concept" | "unit" | "co" | "paper";
 }
 
 // ─── left panel data ─────────────────────────────────────────────────────────

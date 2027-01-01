@@ -21,10 +21,21 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from scholarai.api import dependency_service, parsers
 from scholarai.config import get_settings
+from scholarai.ingest import academic as academic_ingest
 from scholarai.ingest.loaders import load_document
 from scholarai.llm import get_llm
 from scholarai.storage import get_session
-from scholarai.storage.models import DepConcept, PYQQuestion, QuestionPaper, TopicStat, Deck, Card
+from scholarai.storage.models import (
+    Card,
+    CourseOutcome,
+    Deck,
+    DepConcept,
+    PYQQuestion,
+    QuestionCOMapping,
+    QuestionPaper,
+    SyllabusUnit,
+    TopicStat,
+)
 
 # Cap paper text fed to the model — a question paper is a few pages; this guards
 # against a stray huge upload blowing the context window.
@@ -125,7 +136,8 @@ def extract_and_store(
         )
         session.add(paper)
         session.flush()  # assign paper.id
-        for q in questions:
+        for idx, q in enumerate(questions):
+            d_co, d_bloom, d_marks, is_or = academic_ingest.extract_question_markers(q["text"])
             session.add(
                 PYQQuestion(
                     paper_id=paper.id,
@@ -136,7 +148,10 @@ def extract_and_store(
                     subtopics=q.get("subtopics") or [],
                     difficulty=q["difficulty"],
                     qtype=q["type"],
-                    marks=q["marks"],
+                    marks=q["marks"] if q["marks"] is not None else d_marks,
+                    declared_co=d_co,
+                    declared_bloom=d_bloom,
+                    or_group_id=f"p{paper.id}-or-{idx // 2}" if is_or else None,
                 )
             )
         session.commit()
@@ -535,6 +550,55 @@ def build_analysis(course: str) -> dict:
         "readiness": readiness_pct,
     }
 
+    # --- Bloom, CO, Unit & Repetition analytics (Rust-accelerated clustering) ---
+    bloom_counts: dict[str, int] = defaultdict(int)
+    unit_counts: dict[int, int] = defaultdict(int)
+    for q in questions:
+        bl = q.predicted_bloom or q.declared_bloom
+        if bl:
+            bloom_counts[bl] += 1
+        if q.unit_id is not None:
+            unit_counts[q.unit_id] += 1
+
+    bloom_distribution = [
+        {"level": lvl, "count": bloom_counts.get(lvl, 0)}
+        for lvl in ("BL1", "BL2", "BL3", "BL4", "BL5", "BL6")
+    ]
+
+    session = get_session()
+    try:
+        units = session.query(SyllabusUnit).filter(SyllabusUnit.course == course).order_by(SyllabusUnit.unit_number).all()
+        cos = session.query(CourseOutcome).filter(CourseOutcome.course == course).order_by(CourseOutcome.code).all()
+        co_map_counts: dict[int, int] = defaultdict(int)
+        q_ids = [q.id for q in questions]
+        if q_ids:
+            for m in session.query(QuestionCOMapping).filter(QuestionCOMapping.question_id.in_(q_ids)).all():
+                co_map_counts[m.co_id] += 1
+        unit_coverage = [
+            {"unitNumber": u.unit_number, "title": u.title, "questions": unit_counts.get(u.id, 0)}
+            for u in units
+        ]
+        co_coverage = [
+            {"code": co.code, "description": co.description, "questions": co_map_counts.get(co.id, 0)}
+            for co in cos
+        ]
+    finally:
+        session.close()
+
+    q_texts = [q.text for q in questions]
+    raw_clusters = academic_ingest.cluster_repeated_texts(q_texts, threshold=0.70)
+    repeat_clusters = [
+        {
+            "count": len(idxs),
+            "representative": questions[idxs[0]].text[:140],
+            "years": sorted({questions[i].year for i in idxs if questions[i].year is not None}),
+            "questionIds": [questions[i].id for i in idxs],
+        }
+        for idxs in raw_clusters
+        if len(idxs) > 1
+    ]
+    repeat_clusters.sort(key=lambda c: c["count"], reverse=True)
+
     return {
         "course": course,
         "papers": len(papers),
@@ -553,4 +617,8 @@ def build_analysis(course: str) -> dict:
             "weakTopics": weak,
             "strongTopics": strong,
         },
+        "bloomDistribution": bloom_distribution,
+        "coCoverage": co_coverage,
+        "unitCoverage": unit_coverage,
+        "repeatClusters": repeat_clusters,
     }

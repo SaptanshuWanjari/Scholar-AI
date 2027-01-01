@@ -3,6 +3,8 @@
 //! Kept independent of PyO3 so all kernels are unit-tested and benchmarked
 //! directly via Cargo.
 
+pub mod academic;
+
 use scholar_core::{Result, ScholarError};
 
 /// Configuration for [`chunk_text`] and [`chunk_texts_batch`].

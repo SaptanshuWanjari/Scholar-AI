@@ -91,10 +91,10 @@ export function Documents() {
     }
   };
 
-  const handleUploadFile = async (file: File) => {
+  const handleUploadFile = async (file: File, docType?: import("../lib/api").DocumentType) => {
     const target =
       course !== "all" && course !== "unassigned" ? course : undefined;
-    const doc = await api.uploadDocument(file, target);
+    const doc = await api.uploadDocument(file, target, undefined, docType ?? "study_material");
     if (doc.jobId) {
       const job = await api.pollJobUntilDone(doc.jobId);
       if (job.status === "failed")

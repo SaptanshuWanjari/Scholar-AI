@@ -1,12 +1,19 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Upload, Loader2, CheckCircle2, XCircle, X } from "lucide-react";
 import { motion } from "motion/react";
-import { PaperCard, PaperIconCircle } from "@paper-ui/core";
-import { PaperButton, GhostButton } from "@paper-ui/components/buttons";
+import { PaperCard, PaperIconCircle, PaperPanel } from "@paper-ui/core";
+import { PaperButton, GhostButton, ChipButton } from "@paper-ui/components/buttons";
 import { useUploadStore } from "../stores/useUploadStore";
+import type { DocumentType } from "../lib/api";
+
+const DOC_TYPE_OPTIONS: { value: DocumentType; label: string }[] = [
+  { value: "study_material", label: "Study Material" },
+  { value: "syllabus", label: "Syllabus" },
+  { value: "course_outcomes", label: "Course Outcomes" },
+];
 
 interface UploadZoneProps {
-  onUploadFile: (file: File) => Promise<void>;
+  onUploadFile: (file: File, docType?: DocumentType) => Promise<void>;
   onBatchComplete?: (result: { completed: number; failed: number }) => void;
   accept?: string;
   multiple?: boolean;
@@ -14,6 +21,8 @@ interface UploadZoneProps {
   label?: string;
   description?: string;
   concurrency?: number;
+  showDocTypeSelector?: boolean;
+  defaultDocType?: DocumentType;
 }
 
 const uploadMeta: Record<string, { icon: typeof Loader2; cls: string }> = {
@@ -33,14 +42,17 @@ export function UploadZone({
   label = "Drop files to upload",
   description = "PDF, Markdown or plain text",
   concurrency = 3,
+  showDocTypeSelector = true,
+  defaultDocType = "study_material",
 }: UploadZoneProps) {
+  const [docType, setDocType] = useState<DocumentType>(defaultDocType);
   const uploads = useUploadStore((s) => s.uploads);
   const enqueueStore = useUploadStore((s) => s.enqueue);
   const clearCompleted = useUploadStore((s) => s.clearCompleted);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const enqueue = (files: FileList | File[]) =>
-    enqueueStore(files, onUploadFile, onBatchComplete, concurrency);
+    enqueueStore(files, (f) => onUploadFile(f, docType), onBatchComplete, concurrency);
 
   const busy = uploads.some(
     (u) => u.status === "queued" || u.status === "uploading" || u.status === "processing",
@@ -85,15 +97,36 @@ export function UploadZone({
               </PaperIconCircle>
               <h3 className="mt-4 font-caveat text-[26px] text-ink">{label}</h3>
               <p className="mt-1 font-kalam text-sm text-ink-muted">{description}</p>
-              <PaperButton
-                tone="dark"
-                className="mt-4 gap-2"
-                onClick={() => fileInput.current?.click()}
-                disabled={disabled}
-              >
-                <Upload className="size-4" />
-                Browse files
-              </PaperButton>
+              {showDocTypeSelector && (
+                <div
+                  className="mt-3 inline-flex items-center gap-2"
+                  onClick={(e: React.MouseEvent) => e.stopPropagation()}
+                >
+                  {DOC_TYPE_OPTIONS.map((opt) => (
+                    <ChipButton
+                      key={opt.value}
+                      type="button"
+                      selected={docType === opt.value}
+                      tone={docType === opt.value ? "green" : "paper"}
+                      onClick={() => setDocType(opt.value)}
+                      className="h-7 px-3 text-xs"
+                    >
+                      {opt.label}
+                    </ChipButton>
+                  ))}
+                </div>
+              )}
+              <div>
+                <PaperButton
+                  tone="dark"
+                  className="mt-4 gap-2"
+                  onClick={() => fileInput.current?.click()}
+                  disabled={disabled}
+                >
+                  <Upload className="size-4" />
+                  Browse files
+                </PaperButton>
+              </div>
             </>
           ) : (
             <div className="space-y-3 text-left">

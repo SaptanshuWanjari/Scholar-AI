@@ -8,6 +8,33 @@ export interface ArtifactRecommendation {
   reason: string;
 }
 
+export interface SyllabusUnit {
+  id: number;
+  course: string;
+  unitNumber: number;
+  title: string;
+  summary: string;
+  topics: string[];
+}
+
+export interface CourseOutcomeInput {
+  code: string;
+  description: string;
+  targetBloom?: string | null;
+}
+
+export interface CourseOutcome extends CourseOutcomeInput {
+  id: number;
+  course: string;
+}
+
+export interface SyllabusUploadResult {
+  course: string;
+  filename: string;
+  units: number;
+  outcomes: number;
+}
+
 export const coursesApi = {
   listCourses(): Promise<Course[]> {
     return request<Course[]>("/api/courses");
@@ -50,5 +77,27 @@ export const coursesApi = {
   recommendArtifacts(topic: string): Promise<ArtifactRecommendation[]> {
     return request<{ recommendations: ArtifactRecommendation[] }>("/api/artifacts/recommend", json({ topic }))
       .then((r) => r.recommendations);
+  },
+
+  // ---- Syllabus & Course Outcomes ----
+  uploadCourseSyllabus(course: string, file: File): Promise<SyllabusUploadResult> {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request<SyllabusUploadResult>(
+      `/api/courses/${encodeURIComponent(course)}/syllabus/upload`,
+      { method: "POST", body: fd },
+    );
+  },
+  getSyllabusUnits(course: string): Promise<SyllabusUnit[]> {
+    return request<SyllabusUnit[]>(`/api/courses/${encodeURIComponent(course)}/syllabus`);
+  },
+  getCourseOutcomes(course: string): Promise<CourseOutcome[]> {
+    return request<CourseOutcome[]>(`/api/courses/${encodeURIComponent(course)}/outcomes`);
+  },
+  putCourseOutcomes(course: string, outcomes: CourseOutcomeInput[]): Promise<CourseOutcome[]> {
+    return request<CourseOutcome[]>(
+      `/api/courses/${encodeURIComponent(course)}/outcomes`,
+      { ...json(outcomes), method: "PUT" },
+    );
   },
 };

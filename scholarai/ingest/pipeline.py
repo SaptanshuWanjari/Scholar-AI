@@ -209,6 +209,21 @@ def _ingest_file_inner(
             doc_row.error = None
         session.commit()
 
+    # If the document is tagged as syllabus or course_outcomes, extract structured
+    # SyllabusUnit and CourseOutcome rows using Rust/Python academic parsers.
+    effective_doc_type = (
+        existing.doc_type if existing else getattr(doc, "doc_type", "study_material")
+    )
+    if effective_doc_type in ("syllabus", "course_outcomes") and course_name:
+        from scholarai.ingest.academic import sync_academic_document
+
+        sync_academic_document(
+            course=course_name,
+            document_id=doc_id,
+            text="\n\n".join(p.text for p in pages),
+            doc_type=effective_doc_type,
+        )
+
     return "indexed"
 
 
