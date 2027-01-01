@@ -1,0 +1,8 @@
+# Scholar-AI Rust Migration Status
+
+| Phase | Branch | Status | Evidence | Notes |
+|---|---|---|---|---|
+| **Planning** | `migration/planning` | Completed | `05ae425`, `bcda43a` | Design spec + Phase 0-2 plans committed |
+| **Phase 0: Map & Baseline** | `migration/phase-0-baseline` | Completed (Awaiting Gate Sign-off) | `docs/migration/repository-map.md`, `docs/migration/performance-baselines.md`, `scripts/bench_baseline.py`, `uv run pytest -q` (130 passed, 22 skipped) | Pure-CPU `chunk_pages` is 3.52–3.59 ms on 516 KB; `load_pdf` (86.6 ms on 3.6 KB PDF) & Ollama dominate single-doc latency |
+| **Phase 1: Rust Scaffold** | `migration/rust-workspace` | Pending Phase 0 Gate | — | Blocked on human sign-off of Phase 0 gate |
+| **Phase 2: First Kernel** | `migration/<kernel>` | Pending Phase 1 | — | Candidate: `scholarai/ingest/chunker.py` |

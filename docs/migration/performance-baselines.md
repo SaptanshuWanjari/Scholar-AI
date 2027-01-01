@@ -1,0 +1,61 @@
+# Scholar-AI Performance Baselines (Phase 0)
+
+**Date:** 2027-01-01  
+**Commit:** `bcda43a` (branch `migration/phase-0-baseline`)  
+**Script:** `scripts/bench_baseline.py`  
+**Role Prompt:** `.agents/performance_investigation.prompt.md`
+
+## Environment
+
+- **OS & Kernel:** Linux `7.3.11-arch1-2` (`x86_64`)
+- **CPU:** 13th Gen Intel(R) Core(TM) i7-13620H (16 logical CPUs)
+- **RAM:** 15 GiB total (~5.6 GiB available)
+- **Python:** `3.12.13` (`uv` environment)
+- **Rust:** `rustc 1.101.0` (not invoked in Phase 0)
+
+## Dataset & SHA-256 Checksums (`tests/fixtures/bench/`)
+
+Synthetic dataset totaling 599,919 bytes (no private study material):
+
+| File | Bytes | Chunks (`chunk_pages`) | SHA-256 |
+|---|---|---|---|
+| `small_note.md` | 1,448 | 8 | `b34287c2a4a912c797cf48efdb8fbdeb80e3ce3de55d7b2cc4515723dab93dde` |
+| `medium_lecture.md` | 55,191 | 69 | `96bc9f9054d8d1ba6a12a5f3bcec1db8cb37df97be15f42a8fc1eca9cd1d7a56` |
+| `large_corpus.txt` | 516,340 | 880 | `3afd19ada07e9f11b6b475443f706511bafb691b9e70da89a1680f88d309a117` |
+| `unicode_mixed.md` | 26,940 | 18 | `302298ce40c63b83da595bff921903fb24520d75cbec7c570da48a1645923ad0` |
+
+## Measured Results (2 Independent Runs)
+
+Ollama inference was **excluded** so pure Python CPU and LanceDB disk/vector operations are isolated.
+
+| Operation | Warmup / Iters | Run 1 Median (ms) | Run 2 Median (ms) | Run 1 P95 (ms) | Run 2 P95 (ms) | Peak Traced Mem (KB) | Dominant Cost |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `sha256_all_fixtures` | 3 / 20 | 0.3179 | 0.3087 | 0.3698 | 0.4774 | 509.29 | C-backed OpenSSL/hashlib |
+| `load_markdown:small_note.md` | 3 / 15 | 0.0498 | 0.0507 | 0.0571 | 0.0581 | 8.78 | File read + str ops |
+| `load_markdown:medium_lecture.md` | 3 / 15 | 0.2581 | 0.2551 | 0.2822 | 0.5145 | 225.95 | File read + str ops |
+| `load_markdown:unicode_mixed.md` | 3 / 15 | 0.2940 | 0.2941 | 0.3489 | 0.3355 | 232.92 | File read + UTF-8 decode |
+| `load_markdown:large_corpus.txt` | 3 / 15 | 0.6464 | 0.6289 | 0.7280 | 0.7164 | 2042.44 | File read + str ops |
+| `load_pdf:sample.pdf` (3.6 KB) | 2 / 10 | 86.6409 | 86.8915 | 106.8297 | 88.4006 | 1251.63 | PyMuPDF C layout/tables |
+| `chunk_pages:small_note.md` | 3 / 20 | 0.0236 | 0.0249 | 0.0275 | 0.0307 | 3.07 | Pure Python string split |
+| `chunk_pages:unicode_mixed.md` | 3 / 20 | 0.2239 | 0.2273 | 0.2353 | 0.2431 | 109.53 | Pure Python string split |
+| `chunk_pages:medium_lecture.md` | 3 / 20 | 0.3204 | 0.3341 | 0.3446 | 0.3525 | 119.60 | Pure Python string split |
+| `chunk_pages:large_corpus.txt` | 3 / 20 | 3.5248 | 3.5912 | 3.8066 | 3.8409 | 1127.01 | Pure Python string split |
+| `split_sentences:medium_lecture.md` | 3 / 15 | 0.6391 | 0.6557 | 0.6732 | 0.6944 | 128.60 | Python regex (`re`) |
+| `split_sentences:large_corpus.txt` | 2 / 10 | 5.5331 | 5.6291 | 6.1253 | 5.8551 | 1134.97 | Python regex (`re`) |
+| `parse_scores:json` | 5 / 50 | 0.0076 | 0.0075 | 0.0080 | 0.0078 | 1.75 | C-backed `json` + `re` |
+| `rrf_fuse:200x200` | 5 / 50 | 0.1335 | 0.1326 | 0.1372 | 0.1585 | 22.44 | Python dict/sort |
+| `lancedb_create_table:medium` (69 chunks) | 0 / 1 | 4.6012 | 4.0777 | — | — | — | LanceDB disk/Arrow |
+| `lancedb_vector_search:medium` (64-d) | 2 / 15 | 2.3414 | 2.2189 | 3.0044 | 2.8937 | 107.09 | LanceDB ANN/disk |
+
+## Analysis & Phase 0 Exit Gate Recommendation
+
+1. **Run-to-run variance:** Median timings across both runs agree within ~1–5%.
+2. **Pure-CPU Python kernels are currently sub-4 ms on 516 KB documents:**
+   - `chunk_pages` processes 516 KB (`880` chunks) in **3.52–3.59 ms** and a 55 KB lecture (`69` chunks) in **0.32–0.33 ms**.
+   - `rrf_fuse:200x200` takes **0.13 ms**; `parse_scores:json` takes **0.0075 ms**.
+   - `_split_into_sentences` takes **5.53–5.63 ms** on 516 KB, but in production (`verifier.py`) it only runs on short LLM responses (<4 KB).
+3. **Dominant non-LLM cost observed:** `load_pdf` on a tiny 3.6 KB PDF took **86.6–86.9 ms** (24× slower than chunking 516 KB of text), driven by PyMuPDF layout/table/drawing analysis.
+4. **Recommendation (`INVESTIGATE FURTHER` / Gate Decision):**
+   - Pure-Python `chunk_pages` is the cleanest **Phase 2** candidate if the goal is establishing the PyO3 pipeline or accelerating multi-hundred-MB bulk re-indexing / future exact tokenization.
+   - However, for typical single-document ingestion, **PyMuPDF (`load_pdf`) and Ollama inference dominate latency**, so moving `chunk_pages` to Rust will not produce a large user-visible speedup on single lectures.
+   - **Human decision requested:** Proceed to Phase 1 (`migration/rust-workspace`) + Phase 2 (`chunk_pages`) as planned, OR profile a real multi-page vector-heavy PDF first before writing Rust.
