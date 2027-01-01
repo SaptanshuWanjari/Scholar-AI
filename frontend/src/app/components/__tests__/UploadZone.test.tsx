@@ -10,6 +10,7 @@ vi.mock("motion/react", () => ({
 
 vi.mock("@paper-ui/core", () => ({
   PaperCard: ({ children, ...props }: any) => <div {...props}>{children}</div>,
+  PaperIconCircle: ({ children, ...props }: any) => <div {...props}>{children}</div>,
 }));
 
 vi.mock("@paper-ui/components/buttons", () => ({
@@ -17,6 +18,9 @@ vi.mock("@paper-ui/components/buttons", () => ({
     <button onClick={onClick} {...props}>{children}</button>
   ),
   GhostButton: ({ children, onClick, ...props }: any) => (
+    <button onClick={onClick} {...props}>{children}</button>
+  ),
+  ChipButton: ({ children, onClick, ...props }: any) => (
     <button onClick={onClick} {...props}>{children}</button>
   ),
 }));
@@ -41,7 +45,7 @@ describe("UploadZone", () => {
     fireEvent.change(input, { target: { files: [file] } });
 
     await waitFor(() => {
-      expect(onUpload).toHaveBeenCalledWith(file);
+      expect(onUpload).toHaveBeenCalledWith(file, "study_material");
     });
   });
 

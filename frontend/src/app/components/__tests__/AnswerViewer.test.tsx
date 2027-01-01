@@ -41,7 +41,7 @@ vi.mock("../MarkdownRenderer", () => ({
 }));
 
 vi.stubGlobal("navigator", {
-  ...global.navigator,
+  ...globalThis.navigator,
   clipboard: { writeText: vi.fn() },
 });
 
