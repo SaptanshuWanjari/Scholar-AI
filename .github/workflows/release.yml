@@ -1,14 +1,89 @@
 name: Build & Release
+
 on:
   push:
+    branches: [main]
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional release tag (defaults to next major version)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
 
 jobs:
+  check-release:
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.decide.outputs.should_release }}
+      tag: ${{ steps.decide.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine if commit triggers a major release
+        id: decide
+        shell: bash
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ inputs.tag }}" ]]; then
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          msg="$(git log -1 --pretty=%B)"
+          subject="$(git log -1 --pretty=%s)"
+
+          is_major=false
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            is_major=true
+          elif echo "$subject" | grep -qE '^[a-zA-Z0-9_-]+(\([^)]+\))?!:'; then
+            is_major=true
+          elif echo "$msg" | grep -qiE '(^BREAKING[ -]CHANGE:|\[major\]|\[release\])'; then
+            is_major=true
+          fi
+
+          if [[ "$is_major" != "true" ]]; then
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          latest_tag="$(git tag -l 'v[0-9]*' --sort=-v:refname | head -n 1 || true)"
+          if [[ -z "$latest_tag" ]]; then
+            next_tag="v1.0.0"
+          else
+            major="${latest_tag#v}"
+            major="${major%%.*}"
+            if [[ "$major" =~ ^[0-9]+$ ]]; then
+              next_tag="v$((major + 1)).0.0"
+            else
+              next_tag="v1.0.0"
+            fi
+          fi
+
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+          echo "tag=${next_tag}" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: check-release
+    if: needs.check-release.outputs.should_release == 'true'
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      RELEASE_TAG: ${{ needs.check-release.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
 
@@ -17,10 +92,17 @@ jobs:
           python-version: "3.12"
 
       - uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+
+      - uses: dtolnay/rust-toolchain@stable
 
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+
+      - name: Install Python build dependencies
+        run: uv sync --locked --group dev
 
       - name: Install frontend deps
         run: npm ci
@@ -33,25 +115,37 @@ jobs:
       - name: Pin production deps
         run: uv pip compile pyproject.toml --output-file=requirements.txt
 
+      - name: Build Rust & Python release binaries
+        run: |
+          mkdir -p "dist/ScholarAI-${RELEASE_TAG}/wheels"
+          uv run maturin build --release -m rust/crates/scholar-python/Cargo.toml --out "dist/ScholarAI-${RELEASE_TAG}/wheels"
+          uv build --out-dir "dist/ScholarAI-${RELEASE_TAG}/wheels"
+        shell: bash
+
       - name: Assemble release dir
         run: |
-          mkdir -p dist/ScholarAI-${{ github.ref_name }}/frontend/dist
-          cp -r scholarai dist/ScholarAI-${{ github.ref_name }}/
-          cp -r frontend/dist/* dist/ScholarAI-${{ github.ref_name }}/frontend/dist/
-          cp -r config dist/ScholarAI-${{ github.ref_name }}/
-          cp requirements.txt pyproject.toml dist/ScholarAI-${{ github.ref_name }}/
-          cp setup.sh start.sh update.sh dist/ScholarAI-${{ github.ref_name }}/ 2>/dev/null || true
-          cp setup.ps1 start.ps1 update.ps1 dist/ScholarAI-${{ github.ref_name }}/ 2>/dev/null || true
+          mkdir -p "dist/ScholarAI-${RELEASE_TAG}/frontend/dist"
+          cp -r scholarai "dist/ScholarAI-${RELEASE_TAG}/"
+          cp -r frontend/dist/* "dist/ScholarAI-${RELEASE_TAG}/frontend/dist/"
+          cp -r config "dist/ScholarAI-${RELEASE_TAG}/"
+          cp requirements.txt pyproject.toml "dist/ScholarAI-${RELEASE_TAG}/"
+          cp setup.sh start.sh update.sh "dist/ScholarAI-${RELEASE_TAG}/" 2>/dev/null || true
+          cp setup.ps1 start.ps1 update.ps1 "dist/ScholarAI-${RELEASE_TAG}/" 2>/dev/null || true
         shell: bash
 
       - name: Archive (Unix)
         if: runner.os != 'Windows'
-        run: tar czf ScholarAI-${{ github.ref_name }}-${{ runner.os }}.tar.gz -C dist ScholarAI-${{ github.ref_name }}
+        run: tar czf "ScholarAI-${RELEASE_TAG}-${{ runner.os }}.tar.gz" -C dist "ScholarAI-${RELEASE_TAG}"
 
       - name: Archive (Windows)
         if: runner.os == 'Windows'
-        run: Compress-Archive -Path dist/ScholarAI-${{ github.ref_name }} -DestinationPath ScholarAI-${{ github.ref_name }}-windows.zip
+        run: Compress-Archive -Path "dist/ScholarAI-${env:RELEASE_TAG}" -DestinationPath "ScholarAI-${env:RELEASE_TAG}-windows.zip"
 
-      - uses: softprops/action-gh-release@v2
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
-          files: "ScholarAI-*"
+          tag_name: ${{ needs.check-release.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            ScholarAI-*
+            dist/ScholarAI-${{ needs.check-release.outputs.tag }}/wheels/*.whl
