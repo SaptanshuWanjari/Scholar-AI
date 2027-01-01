@@ -90,6 +90,7 @@ Latency measured without `tracemalloc` hook overhead; peak Python traced memory 
 - `python` backend median: **17.434 ms** (5 runs, SQLite + LanceDB, no Ollama).
 - `rust` backend median: **16.347 ms** (5 runs, SQLite + LanceDB, no Ollama).
 - SQLite + LanceDB table writes dominate non-LLM ingestion; real Ollama embeddings dominate production ingestion.
+- **T1.3 Bulk `chunk_texts_batch` Gate (`100 × medium_lecture.md`, 5.5 MB):** **2.33 ms** single-threaded (<5 ms threshold → `REJECT` adding `rayon` to `scholar-text`).
 
 ---
 

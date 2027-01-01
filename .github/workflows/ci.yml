@@ -45,3 +45,10 @@ jobs:
 
       - name: Run Python test suite
         run: uv run pytest -q
+
+      - name: Run release microbenchmarks (non-blocking)
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+        continue-on-error: true
+        run: |
+          uv run python scripts/bench_chunker.py
+          uv run python scripts/bench_overlap.py
