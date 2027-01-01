@@ -59,3 +59,30 @@ Ollama inference was **excluded** so pure Python CPU and LanceDB disk/vector ope
    - Pure-Python `chunk_pages` is the cleanest **Phase 2** candidate if the goal is establishing the PyO3 pipeline or accelerating multi-hundred-MB bulk re-indexing / future exact tokenization.
    - However, for typical single-document ingestion, **PyMuPDF (`load_pdf`) and Ollama inference dominate latency**, so moving `chunk_pages` to Rust will not produce a large user-visible speedup on single lectures.
    - **Human decision requested:** Proceed to Phase 1 (`migration/rust-workspace`) + Phase 2 (`chunk_pages`) as planned, OR profile a real multi-page vector-heavy PDF first before writing Rust.
+
+---
+
+## Phase 2 Benchmarks: `chunk_pages` (`python` vs `rust` in Release Mode)
+
+**Commit:** `bd61119` (+ Phase 2 changes on `migration/chunking`)  
+**Script:** `scripts/bench_chunker.py` (`warmup=3`, `iters=25`) and `cargo bench -p scholar-text --bench chunker`
+
+### Criterion Microbenchmark (Pure Rust)
+- `chunk_text_medium` (300 paragraphs): **[19.557 µs, 19.643 µs, 19.740 µs]** (100 samples, 3s warmup).
+
+### Integrated `chunk_pages` Comparison (Including PyO3 Boundary + Python Dicts)
+
+Latency measured without `tracemalloc` hook overhead; peak Python traced memory measured in a separate pass.
+
+| Fixture | Chunks | Python Median (ms) | Rust Median (ms) | Speedup | Python Peak Traced (KB) | Rust Peak Traced (KB) |
+|---|---:|---:|---:|---:|---:|---:|
+| `small_note.md` | 8 | 0.0048 | 0.0056 | 0.86× | 2.91 | 3.99 |
+| `medium_lecture.md` | 69 | 0.0660 | 0.0343 | **1.92×** | 119.44 | 71.26 |
+| `unicode_mixed.md` | 18 | 0.0347 | 0.0328 | 1.06× | 109.37 | 63.00 |
+| `large_corpus.txt` | 880 | 0.6586 | 0.3421 | **1.93×** | 1121.85 | 850.09 |
+
+### Phase 2 Benchmark Verdict: `ACCEPT` (Keep Default `"python"` Until Optional Promotion)
+- Meets the ≥20% improvement gate on `medium_lecture.md` (+92%) and `large_corpus.txt` (+93%), with lower Python traced memory.
+- On tiny/short inputs (`small_note.md` 8 chunks, `unicode_mixed.md` 18 chunks), PyO3 call/conversion overhead dominates (~5–33 µs).
+- Boundary dict construction in Python dominates the remaining 0.34 ms on 880 chunks.
+

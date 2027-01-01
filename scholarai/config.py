@@ -10,6 +10,7 @@ from __future__ import annotations
 import tomllib
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -48,6 +49,7 @@ class ModelsConfig(BaseModel):
 class ChunkingConfig(BaseModel):
     chunk_size: int = 800
     chunk_overlap: int = 120
+    backend: Literal["python", "rust"] = "python"
 
 
 class IngestConfig(BaseModel):
