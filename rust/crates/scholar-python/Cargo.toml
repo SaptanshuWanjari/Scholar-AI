@@ -10,5 +10,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 scholar-core = { path = "../scholar-core" }
+scholar-retrieval = { path = "../scholar-retrieval" }
 scholar-text = { path = "../scholar-text" }
 pyo3 = { workspace = true, features = ["extension-module"] }

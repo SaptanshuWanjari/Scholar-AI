@@ -2,6 +2,7 @@
 members = [
     "crates/scholar-core",
     "crates/scholar-text",
+    "crates/scholar-retrieval",
     "crates/scholar-python",
 ]
 resolver = "2"

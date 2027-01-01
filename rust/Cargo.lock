@@ -722,7 +722,15 @@ version = "0.1.0"
 dependencies = [
  "pyo3",
  "scholar-core",
+ "scholar-retrieval",
  "scholar-text",
+]
+
+[[package]]
+name = "scholar-retrieval"
+version = "0.1.0"
+dependencies = [
+ "scholar-core",
 ]
 
 [[package]]

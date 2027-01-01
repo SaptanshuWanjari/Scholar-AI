@@ -55,11 +55,36 @@ fn chunk_texts_batch(
         .map_err(to_py_err)
 }
 
+/// Detect the most overlapping existing document ID across a batch of query
+/// embeddings, releasing the GIL during cosine similarity computation.
+#[pyfunction]
+#[pyo3(signature = (queries, corpus_vecs, corpus_doc_ids, threshold=0.30, exclude_doc_id=None))]
+fn detect_overlapping_doc(
+    py: Python<'_>,
+    queries: Vec<Vec<f32>>,
+    corpus_vecs: Vec<Vec<f32>>,
+    corpus_doc_ids: Vec<i64>,
+    threshold: f64,
+    exclude_doc_id: Option<i64>,
+) -> PyResult<Option<i64>> {
+    py.detach(|| {
+        scholar_retrieval::detect_overlapping_doc(
+            &queries,
+            &corpus_vecs,
+            &corpus_doc_ids,
+            threshold,
+            exclude_doc_id,
+        )
+    })
+    .map_err(to_py_err)
+}
+
 /// Native Python extension module `scholar_rust`.
 #[pymodule]
 fn scholar_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(ping, m)?)?;
     m.add_function(wrap_pyfunction!(chunk_text, m)?)?;
     m.add_function(wrap_pyfunction!(chunk_texts_batch, m)?)?;
+    m.add_function(wrap_pyfunction!(detect_overlapping_doc, m)?)?;
     Ok(())
 }

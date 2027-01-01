@@ -45,23 +45,32 @@ def main() -> None:
             db = lancedb.connect(str(s.lancedb_path))
             db.create_table("chunks", data=rows)
 
-            detect_overlapping_document(queries[:10], chunk_ids[:10], doc_ids[:10], course="bench")
+            results = {}
+            for backend in ("python", "rust"):
+                s.duplicate_detection.backend = backend  # type: ignore[assignment]
+                detect_overlapping_document(queries[:10], chunk_ids[:10], doc_ids[:10], course="bench")
 
-            times_ms: list[float] = []
-            for _ in range(5):
-                t0 = time.perf_counter()
-                matched = detect_overlapping_document(queries, chunk_ids, doc_ids, course="bench")
-                times_ms.append((time.perf_counter() - t0) * 1000.0)
+                times_ms: list[float] = []
+                for _ in range(5):
+                    t0 = time.perf_counter()
+                    matched = detect_overlapping_document(queries, chunk_ids, doc_ids, course="bench")
+                    times_ms.append((time.perf_counter() - t0) * 1000.0)
 
-            times_ms.sort()
+                times_ms.sort()
+                results[backend] = {
+                    "matched_doc": matched,
+                    "median_ms": round(statistics.median(times_ms), 3),
+                    "p95_ms": round(times_ms[-1], 3),
+                }
+
+            speedup = round(results["python"]["median_ms"] / results["rust"]["median_ms"], 2)
             print(
                 json.dumps(
                     {
                         "store_chunks": len(rows),
                         "query_chunks": len(queries),
-                        "matched_doc": matched,
-                        "median_ms": round(statistics.median(times_ms), 3),
-                        "p95_ms": round(times_ms[-1], 3),
+                        "speedup_x": speedup,
+                        "results": results,
                     },
                     indent=2,
                 )

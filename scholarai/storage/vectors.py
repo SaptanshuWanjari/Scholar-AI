@@ -480,6 +480,35 @@ def detect_overlapping_document(
         return None
 
     tbl = _open_table()
+
+    if get_settings().duplicate_detection.backend == "rust":
+        import importlib
+
+        try:
+            rust_mod = importlib.import_module("scholar_rust")
+        except ImportError as exc:
+            raise RuntimeError(
+                "duplicate_detection.backend='rust' is selected, but 'scholar_rust' could not be imported."
+            ) from exc
+
+        where_clause = f"course = {_quote(course)}" if course else None
+        total = tbl.count_rows(where_clause) if where_clause else tbl.count_rows()
+        if total == 0:
+            return None
+        q = tbl.search().select(["document_id", "vector"]).limit(total)
+        if where_clause:
+            q = q.where(where_clause)
+        rows = q.to_list()
+        corpus_vecs = [r["vector"] for r in rows if r.get("document_id") is not None and r.get("vector") is not None]
+        corpus_doc_ids = [int(r["document_id"]) for r in rows if r.get("document_id") is not None and r.get("vector") is not None]
+        return rust_mod.detect_overlapping_doc(
+            embeddings,
+            corpus_vecs,
+            corpus_doc_ids,
+            threshold=threshold,
+            exclude_doc_id=exclude_doc_id,
+        )
+
     matched_docs: list[int] = []
 
     for vec in embeddings:

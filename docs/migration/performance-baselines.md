@@ -97,7 +97,9 @@ Latency measured without `tracemalloc` hook overhead; peak Python traced memory 
 
 - `loaders.py` diagram bbox-merge loop (`while changed:`) on 500 synthetic `fitz.Rect` boxes: **3.45 ms** (`fitz.Rect` is C-backed).
 - `scripts/bench_pdf_dense.py` (`dense_10p.pdf`, 10 pages, 80 rects/page, OCR/vision/tables off): **609.387 ms** median (`625.823 ms` P95), dominated by PyMuPDF C extraction/rendering.
-- `scripts/bench_overlap.py` (`detect_overlapping_document`, 100 query chunks vs 500 store chunks): **184.900 ms** median (`224.177 ms` P95), dominated by 100 sequential LanceDB `tbl.search` calls (~1.85 ms/call).
+- `scripts/bench_overlap.py` (`detect_overlapping_document`, 100 query chunks vs 500 store chunks):
+  - `python` (100 sequential LanceDB queries): **157.135 ms** median (`197.304 ms` P95).
+  - `rust` (`scholar-retrieval` single-scan batch cosine): **13.193 ms** median (`13.970 ms` P95) — **11.91× speedup** (`ACCEPT`).
 - `vectors.py` `hybrid_search` RRF (`200x200`): **0.1335 ms** (Phase 0).
 - No remaining pure-Python CPU kernel justifies PyO3 boundary/maintenance cost at this time; `detect_overlapping_document` should be addressed via Python/LanceDB batching if needed.
 

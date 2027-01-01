@@ -95,6 +95,7 @@ class DuplicateDetectionConfig(BaseModel):
     enabled: bool = True
     overlap_threshold: float = 0.30
     scope: str = "course"
+    backend: Literal["python", "rust"] = "python"
 
 
 class PathsConfig(BaseModel):
