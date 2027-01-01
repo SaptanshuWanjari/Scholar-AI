@@ -25,22 +25,18 @@ Your study materials are chunked, embedded, and indexed in **LanceDB** with hybr
 
 ## Quick start
 
-### Option 1: Standalone executable (recommended)
+### Option 1: Standalone app (recommended)
 
 **Prerequisites:** [Ollama](https://ollama.ai) (for local models).
 
-Download the single-file executable for your platform from [GitHub Releases](https://github.com/SaptanshuWanjari/Scholar-AI/releases) (`ScholarAI-linux-x86_64`, `ScholarAI-darwin-arm64`, or `ScholarAI-windows-amd64.exe`). No Python, Rust, or Node installation is required.
+Download from [GitHub Releases](https://github.com/SaptanshuWanjari/Scholar-AI/releases). No Python, Rust, or Node installation is required.
 
-```bash
-# Linux / macOS
-chmod +x ScholarAI-*
-./ScholarAI-*
+- **Ubuntu / Debian (`.deb`):** Double-click `ScholarAI-linux-x86_64.deb` (or run `sudo apt install ./ScholarAI-linux-x86_64.deb`) — installs `scholarai` and registers it in your app launcher automatically.
+- **Other Linux (`ScholarAI-linux-x86_64`):** `chmod +x ScholarAI-linux-x86_64 && ./ScholarAI-linux-x86_64` (note: browsers strip `+x` on raw Linux downloads; first launch installs to `~/.local/bin/scholarai` and registers `~/.local/share/applications/scholarai.desktop` in your app launcher).
+- **macOS (`ScholarAI-darwin-arm64`):** `chmod +x ScholarAI-darwin-arm64 && ./ScholarAI-darwin-arm64` (first launch registers `~/Applications/ScholarAI.app`).
+- **Windows (`ScholarAI-windows-amd64.exe`):** Double-click to run (first launch registers a Start Menu shortcut).
 
-# Windows — double-click ScholarAI-windows-amd64.exe (or run in PowerShell)
-.\ScholarAI-windows-amd64.exe
-```
-
-ScholarAI starts the local server and opens `http://127.0.0.1:8000` in your browser automatically. Data is stored in `data/` next to the executable.
+ScholarAI starts the local server and opens `http://127.0.0.1:8000` in your browser automatically. Data is stored in `data/` next to the executable. Run with `--uninstall` to remove the launcher entry.
 
 ### Option 2: Install from source
 
