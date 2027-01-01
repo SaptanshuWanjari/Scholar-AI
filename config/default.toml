@@ -29,6 +29,8 @@ differences   = "gemma4:12b"
 # token-ish budget (approx 4 chars/token); structural boundaries preferred
 chunk_size = 800
 chunk_overlap = 120
+# "rust" or "python" (rollback switch)
+backend = "rust"
 
 [ingest]
 # Multimodal ingestion via Ollama only (no torch/heavy OCR engine).

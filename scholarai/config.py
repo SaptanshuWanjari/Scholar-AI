@@ -49,7 +49,7 @@ class ModelsConfig(BaseModel):
 class ChunkingConfig(BaseModel):
     chunk_size: int = 800
     chunk_overlap: int = 120
-    backend: Literal["python", "rust"] = "python"
+    backend: Literal["python", "rust"] = "rust"
 
 
 class IngestConfig(BaseModel):

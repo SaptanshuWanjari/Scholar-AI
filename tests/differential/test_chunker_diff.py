@@ -83,3 +83,10 @@ def test_rust_invalid_chunk_size_maps_to_value_error() -> None:
 
     with pytest.raises(ValueError, match="chunk_size"):
         scholar_rust.chunk_text("hello", 0, 0)
+
+
+def test_default_backend_is_rust_and_python_rollback_works() -> None:
+    s = get_settings()
+    assert s.chunking.backend == "rust"
+    pages = [Page(page_number=1, title="T", heading="H", text="Rollback check.")]
+    assert _run_with_backend(pages, "python") == _run_with_backend(pages, "rust")

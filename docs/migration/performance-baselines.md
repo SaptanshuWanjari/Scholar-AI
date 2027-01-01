@@ -81,8 +81,21 @@ Latency measured without `tracemalloc` hook overhead; peak Python traced memory 
 | `unicode_mixed.md` | 18 | 0.0347 | 0.0328 | 1.06× | 109.37 | 63.00 |
 | `large_corpus.txt` | 880 | 0.6586 | 0.3421 | **1.93×** | 1121.85 | 850.09 |
 
-### Phase 2 Benchmark Verdict: `ACCEPT` (Keep Default `"python"` Until Optional Promotion)
+### Phase 2 Benchmark Verdict: `ACCEPT` (Promoted in Phase 5)
 - Meets the ≥20% improvement gate on `medium_lecture.md` (+92%) and `large_corpus.txt` (+93%), with lower Python traced memory.
 - On tiny/short inputs (`small_note.md` 8 chunks, `unicode_mixed.md` 18 chunks), PyO3 call/conversion overhead dominates (~5–33 µs).
 - Boundary dict construction in Python dominates the remaining 0.34 ms on 880 chunks.
+
+### End-to-End `ingest_file` Impact (`large_corpus.txt`, 880 Chunks, Dummy Embeddings)
+- `python` backend median: **17.434 ms** (5 runs, SQLite + LanceDB, no Ollama).
+- `rust` backend median: **16.347 ms** (5 runs, SQLite + LanceDB, no Ollama).
+- SQLite + LanceDB table writes dominate non-LLM ingestion; real Ollama embeddings dominate production ingestion.
+
+---
+
+## Phase 6 Re-Profiling Verdict: `STOP` (No Further Migration Justified)
+
+- `loaders.py` diagram bbox-merge loop (`while changed:`) on 500 synthetic `fitz.Rect` boxes: **3.45 ms** (`fitz.Rect` is C-backed).
+- `vectors.py` `hybrid_search` RRF (`200x200`): **0.1335 ms** (Phase 0).
+- No remaining pure-Python CPU kernel justifies PyO3 boundary/maintenance cost at this time.
 
