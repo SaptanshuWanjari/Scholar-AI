@@ -49,6 +49,8 @@ max_hops = 2
 enabled = true
 overlap_threshold = 0.30
 scope = "course"
+# "rust" or "python" (rollback switch)
+backend = "rust"
 
 [retrieval]
 top_k = 5

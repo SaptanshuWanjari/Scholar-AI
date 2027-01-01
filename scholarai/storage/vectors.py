@@ -20,6 +20,7 @@ Table schema (inferred from first batch):
 
 from __future__ import annotations
 
+import importlib
 import logging
 from collections import Counter
 
@@ -482,13 +483,12 @@ def detect_overlapping_document(
     tbl = _open_table()
 
     if get_settings().duplicate_detection.backend == "rust":
-        import importlib
-
         try:
             rust_mod = importlib.import_module("scholar_rust")
         except ImportError as exc:
             raise RuntimeError(
-                "duplicate_detection.backend='rust' is selected, but 'scholar_rust' could not be imported."
+                "duplicate_detection.backend='rust' is selected, but 'scholar_rust' could not be imported. "
+                "Build it with: uv run maturin develop -m rust/crates/scholar-python/Cargo.toml"
             ) from exc
 
         where_clause = f"course = {_quote(course)}" if course else None
@@ -499,8 +499,14 @@ def detect_overlapping_document(
         if where_clause:
             q = q.where(where_clause)
         rows = q.to_list()
-        corpus_vecs = [r["vector"] for r in rows if r.get("document_id") is not None and r.get("vector") is not None]
-        corpus_doc_ids = [int(r["document_id"]) for r in rows if r.get("document_id") is not None and r.get("vector") is not None]
+        corpus_vecs: list[list[float]] = []
+        corpus_doc_ids: list[int] = []
+        for r in rows:
+            doc_id = r.get("document_id")
+            vec = r.get("vector")
+            if doc_id is not None and vec is not None:
+                corpus_vecs.append(vec)
+                corpus_doc_ids.append(int(doc_id))
         return rust_mod.detect_overlapping_doc(
             embeddings,
             corpus_vecs,

@@ -98,8 +98,11 @@ Latency measured without `tracemalloc` hook overhead; peak Python traced memory 
 - `loaders.py` diagram bbox-merge loop (`while changed:`) on 500 synthetic `fitz.Rect` boxes: **3.45 ms** (`fitz.Rect` is C-backed).
 - `scripts/bench_pdf_dense.py` (`dense_10p.pdf`, 10 pages, 80 rects/page, OCR/vision/tables off): **609.387 ms** median (`625.823 ms` P95), dominated by PyMuPDF C extraction/rendering.
 - `scripts/bench_overlap.py` (`detect_overlapping_document`, 100 query chunks vs 500 store chunks):
-  - `python` (100 sequential LanceDB queries): **157.135 ms** median (`197.304 ms` P95).
-  - `rust` (`scholar-retrieval` single-scan batch cosine): **13.193 ms** median (`13.970 ms` P95) — **11.91× speedup** (`ACCEPT`).
+  - Initial (`f5f7522`): `python` **157.135 ms** median (`197.304 ms` P95) vs `rust` **13.193 ms** median (`13.970 ms` P95) — **11.91× speedup**.
+  - Post-review (`f64` dot/norm + deterministic tie-break + single-pass Python extraction): `python` **161.014 ms** median (`165.234 ms` P95, `144.63 KB` peak traced) vs `rust` **10.408 ms** median (`10.749 ms` P95, `1115.22 KB` peak traced) — **15.47× speedup** (`ACCEPT`).
+- End-to-End `ingest_file` Impact with `duplicate_detection.enabled = True` (500-chunk pre-seeded course, dummy 64-d embeddings, `chunking.backend = "rust"`, `metadata_extraction = False`, no Ollama):
+  - `medium_lecture.md` (69 chunks): `python` **125.121 ms** median (`131.445 ms` P95) → `rust` **23.203 ms** median (`23.803 ms` P95) — **5.39× speedup**.
+  - `large_corpus.txt` (880 chunks): `python` **1440.817 ms** median (`1457.713 ms` P95) → `rust` **42.510 ms** median (`44.992 ms` P95) — **33.89× speedup**.
 - `vectors.py` `hybrid_search` RRF (`200x200`): **0.1335 ms** (Phase 0).
 - No remaining pure-Python CPU kernel justifies PyO3 boundary/maintenance cost at this time; `detect_overlapping_document` should be addressed via Python/LanceDB batching if needed.
 

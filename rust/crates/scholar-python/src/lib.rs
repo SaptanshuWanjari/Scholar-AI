@@ -1,7 +1,7 @@
 //! Thin PyO3 bindings for Scholar-AI Rust crates.
 //!
 //! Translates Python inputs/outputs and delegates all computation to pure
-//! Rust crates (`scholar-core`, `scholar-text`).
+//! Rust crates (`scholar-core`, `scholar-retrieval`, `scholar-text`).
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
